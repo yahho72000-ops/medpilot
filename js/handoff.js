@@ -5,6 +5,7 @@ import { dayKey, md, mdw, addDays } from './util.js';
 import * as M from './model.js';
 import * as K from './meds.js';
 import * as F from './nutrition.js';
+import * as O from './oxygen.js';
 
 export function dayStart(now = Date.now()) {
   return new Date(`${dayKey(new Date(now))}T06:00:00`).getTime();
@@ -95,6 +96,14 @@ export function handoffItems(p, labItems = [], now = Date.now()) {
     if (d.insertedDate === day) acts.push(`${d.type} 挿入`);
     if (d.removedDate === day) acts.push(`${d.type} 抜去`);
   }
+  // 酸素：今日変えたとき（朝6時の時点 → 今）
+  if (p.location === 'inpatient' && (p.o2 || []).some((e) => today(e.at))) {
+    const was = O.o2At(p, start - 1);
+    const now2 = O.o2At(p, now);
+    if (now2 && !O.sameO2(was, now2)) acts.push(was ? `酸素 ${O.o2Text(was)} → ${O.o2Text(now2)}` : `酸素 開始 ${O.o2Text(now2)}`);
+  }
+  // 転棟
+  if (p.location === 'inpatient') for (const t of M.transfersOn(p, day)) acts.push(`転棟 ${t.from} → ${t.to}`);
   for (const c of p.cultures || []) if (c.submitted === day) acts.push(`${K.cultureTitle(c)} 提出`);
 
   // ---- 申し送ること ----
@@ -116,7 +125,8 @@ export function handoffItems(p, labItems = [], now = Date.now()) {
   if (p.location === 'inpatient') for (const d of p.bloodDays || []) if (d > day && d <= limit) soon.push([d, '血液検査']);
   for (const [d, label] of soon.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) todo.push(`${mdw(d)} ${label}`);
   if (M.icWarn(p)) todo.push(`家族IC ${M.icDays(p)}日前（7日超）`);
-  for (const dv of M.activeDevices(p).filter(M.deviceWarn)) todo.push(`${dv.type} 留置${M.deviceDay(dv)}日目（14日超）`);
+  else if (M.icOver(p) && M.icSnoozeUntil(p)) todo.push(`家族IC ${M.icDays(p)}日前（${md(M.icSnoozeUntil(p))}まで延長）`);
+  for (const dv of M.activeDevices(p).filter((d) => M.deviceOver(d))) todo.push(`${dv.type} 留置${M.deviceDay(dv)}日目（${M.deviceSnoozed(dv) ? `${md(dv.warnFrom)}まで延長` : '14日超'}）`);
 
   return { done, acts, todo };
 }

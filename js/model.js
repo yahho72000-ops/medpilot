@@ -60,9 +60,98 @@ export function bedLabel(ward, room) {
   if (!ward) return room || '';
   return room ? `${ward}-${room}` : ward;
 }
+const WARD_RE = new RegExp(`^(${[...WARDS].sort((a, b) => b.length - a.length).join('|')})[-\\s]?(\\d*)$`);
 export function parseBed(bed) {
-  const m = String(bed || '').normalize('NFKC').toUpperCase().match(/^(2E|2W|3E|3W|4E|4W|5E|5W|6E|6W|7W|ER)[-\s]?(\d*)$/);
+  const m = String(bed || '').normalize('NFKC').toUpperCase().match(WARD_RE);
   return m ? { ward: m[1], room: m[2] } : { ward: '', room: '' };
+}
+// 病棟の名前をそろえる（「icu」「4e病棟」→「ICU」「4E」）。わからなければ ''
+export function wardName(s) {
+  const t = String(s || '').normalize('NFKC').toUpperCase().replace(/\s/g, '').replace(/病棟$/, '');
+  return WARDS.includes(t) ? t : '';
+}
+
+// ---- 担当（入院患者だけ。入っていない人は担当として扱う） ----
+export const isMine = (p) => p.mine !== false;
+export const MINE_LABEL = (p) => (isMine(p) ? '担当' : '担当外');
+
+// ---- 病棟の流れ（転棟） ----
+// p.wardLog = [{ ward, from }]（from はその病棟に移った日。古い順）。部屋だけの移動は残さない
+// まだ記録がない人は「入院日から今の病棟」とする
+export function wardLog(p) {
+  if (Array.isArray(p.wardLog) && p.wardLog.length) return p.wardLog;
+  const ward = p.ward || parseBed(p.bed).ward;
+  if (!ward || ward === 'ER' || !p.admitDate) return [];
+  return [{ ward, from: p.admitDate }];
+}
+function tidyLog(log) {
+  const out = [];
+  for (const e of [...log].filter((x) => x.ward && x.from).sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))) {
+    const last = out[out.length - 1];
+    if (last && last.from === e.from) { last.ward = e.ward; continue; }
+    if (last && last.ward === e.ward) continue;
+    out.push({ ward: e.ward, from: e.from });
+  }
+  return out;
+}
+// 今の病棟・病室を p.ward / p.room / p.bed に合わせる
+function syncWard(p, room) {
+  const log = p.wardLog || [];
+  const last = log[log.length - 1];
+  if (!last) return;
+  if (last.ward !== p.ward) p.room = room !== undefined ? room : '';
+  else if (room !== undefined) p.room = room;
+  p.ward = last.ward;
+  p.bed = bedLabel(p.ward, p.room);
+}
+// 転棟する（date の日に ward へ）
+export function transferWard(p, { ward, room = '', date = today() }) {
+  p.wardLog = tidyLog([...wardLog(p), { ward, from: date }]);
+  syncWard(p, room);
+}
+// まとめカルテから：病棟の流れを置き換える。keepCurrent なら今の病棟（登録の画面で選んだもの）を最後の病棟にする
+export function setWardLog(p, log, { keepCurrent = false } = {}) {
+  let out = tidyLog(log.map((e) => ({ ward: e.ward, from: e.from })));
+  if (!out.length) return;
+  const last = out[out.length - 1];
+  if (keepCurrent && p.ward && p.ward !== 'ER' && last.ward !== p.ward) {
+    last.ward = p.ward;
+    out = tidyLog(out);
+    p.wardLog = out;
+    return;
+  }
+  p.wardLog = out;
+  syncWard(p);
+}
+// 病棟の流れを直す（i 番目の病棟・日付を変える／消す）
+export function editWardLog(p, i, change) {
+  const log = wardLog(p).map((e) => ({ ...e }));
+  if (!log[i]) return;
+  if (change === null) log.splice(i, 1);
+  else Object.assign(log[i], change);
+  p.wardLog = tidyLog(log);
+  syncWard(p);
+}
+// 入力の直し：今の病棟の名前だけ変える（転棟の記録は足さない）
+export function fixCurrentWard(p, ward, room = '') {
+  if (Array.isArray(p.wardLog) && p.wardLog.length) {
+    p.wardLog = tidyLog(p.wardLog.map((e, i, a) => (i === a.length - 1 ? { ...e, ward } : e)));
+  }
+  p.ward = ward;
+  p.room = room;
+  p.bed = bedLabel(ward, room);
+}
+// 期間の一覧：[{ ward, from, to }]（to は次の病棟に移った日。今の病棟は null）
+export function wardPeriods(p) {
+  const log = wardLog(p);
+  return log.map((e, i) => ({ ward: e.ward, from: e.from, to: log[i + 1] ? log[i + 1].from : null }));
+}
+// その日に転棟したもの [{ from: 前の病棟, to: 新しい病棟 }]
+export function transfersOn(p, day) {
+  const log = wardLog(p);
+  const out = [];
+  for (let i = 1; i < log.length; i++) if (log[i].from === day) out.push({ from: log[i - 1].ward, to: log[i].ward });
+  return out;
 }
 
 // 今日の採血（4つの状態）
@@ -188,6 +277,9 @@ export function newPatient(fields, templates) {
     sex: fields.sex || '',
     ward: fields.ward || '',
     room: fields.room || '',
+    mine: inpatient ? fields.mine !== false : true,
+    wardLog: inpatient && fields.ward && fields.ward !== 'ER' ? [{ ward: fields.ward, from: fields.admitDate || ymd() }] : [],
+    o2: [],
     bed: bedLabel(fields.ward, fields.room) || fields.bed || '',
     disease: fields.disease || '',
     weight: Number(fields.weight) > 0 ? Number(fields.weight) : null,
@@ -339,7 +431,7 @@ export function openCount(p) {
   if (p.location !== 'past') n += clinicalCount(p);
   if (p.location === 'inpatient') {
     const d = dailyGet(p);
-    if (d.visit === 'todo') n++;
+    if (d.visit === 'todo' && isMine(p)) n++;
     if (bloodOpen(d.blood)) n++;
   }
   return n;
@@ -350,7 +442,7 @@ export function remainTone(p) {
   const open = openTasks(p);
   if (p.location === 'inpatient') {
     const d = dailyGet(p);
-    if (d.visit === 'todo' || d.blood === 'unknown') return 'r';
+    if ((d.visit === 'todo' && isMine(p)) || d.blood === 'unknown') return 'r';
   }
   if (open.some((t) => t.state === 'todo')) return 'r';
   if (p.location !== 'past' && clinicalCount(p)) return 'r';
@@ -359,15 +451,29 @@ export function remainTone(p) {
 
 export const hospitalDay = (p) => (p.admitDate ? diffDays(today(), p.admitDate) + 1 : null);
 
-export function icDays(p) {
+export function icDays(p, day = today()) {
   const base = p.lastICDate || p.admitDate;
-  return base ? diffDays(today(), base) : null;
+  return base ? diffDays(day, base) : null;
 }
-export const icWarn = (p) => p.location === 'inpatient' && !p.ending && icDays(p) !== null && icDays(p) >= IC_WARN_DAYS;
+// 延ばした家族IC のアラーム：延ばしたあとに IC をしたら（前回の日が変わったら）無効
+export const icSnoozeUntil = (p) => (p.icSnooze && p.icSnooze.base === (p.lastICDate || null) ? p.icSnooze.until : null);
+export const icOver = (p, day = today()) => p.location === 'inpatient' && !p.ending && icDays(p, day) !== null && icDays(p, day) >= IC_WARN_DAYS;
+export const icWarnOn = (p, day = today()) => icOver(p, day) && !(icSnoozeUntil(p) && day < icSnoozeUntil(p));
+export const icWarn = (p) => icWarnOn(p);
+export function snoozeIc(p, until) {
+  p.icSnooze = { until, base: p.lastICDate || null };
+}
 
-export const deviceDay = (d) => diffDays(d.removedDate || today(), d.insertedDate) + 1;
-export const deviceWarn = (d) => !d.removedDate && deviceDay(d) >= DEVICE_WARN_DAYS;
+export const deviceDay = (d, day = today()) => diffDays(d.removedDate || day, d.insertedDate) + 1;
+export const deviceOver = (d, day = today()) => !d.removedDate && deviceDay(d, day) >= DEVICE_WARN_DAYS;
+// 延ばしたデバイスのアラーム（d.warnFrom の日からまた出す）
+export const deviceSnoozed = (d, day = today()) => deviceOver(d, day) && !!d.warnFrom && day < d.warnFrom;
+export const deviceWarnOn = (d, day = today()) => deviceOver(d, day) && !deviceSnoozed(d, day);
+export const deviceWarn = (d) => deviceWarnOn(d);
 export const activeDevices = (p) => (p.devices || []).filter((d) => !d.removedDate);
+
+// 延ばす日の選択肢（今日から 1・3・7 日後）
+export const SNOOZE_DAYS = [1, 3, 7];
 
 // ---- 残っている TODO（0.9.0〜・一覧の「残りTODO」とメニューの数） ----
 // 今やることだけ：未のタスク（期限切れも）・回診 未・今日の採血（未確認・あり確認未）・培養の確認・抗菌薬の最終日・
@@ -376,7 +482,8 @@ export function remainingItems(p, key = dayKey()) {
   const out = [];
   if (p.location === 'inpatient') {
     const d = dailyGet(p, key);
-    if (d.visit === 'todo') out.push({ type: 'daily', f: 'visit', label: '回診', state: '未', tone: 'r' });
+    // 担当外の人は毎日は見ないので、回診は出さない（患者ページでは押せる）
+    if (d.visit === 'todo' && isMine(p)) out.push({ type: 'daily', f: 'visit', label: '回診', state: '未', tone: 'r' });
     if (bloodOpen(d.blood)) out.push({ type: 'daily', f: 'blood', label: '今日の採血', state: BLOOD[d.blood].text, tone: BLOOD[d.blood].tone });
   }
   const rank = (t) => (t.group === 'admit' ? 0 : GROUP_TITLES[t.group] ? 1 : 2);
@@ -461,23 +568,27 @@ export const followupCount = (p) => p.tasks.filter(isOpen).length + openCultures
 
 // 救急外来から救急科に入院：その場で病棟・病室・入院日を入れて、すぐ入院患者へ
 // 入院の手続きのリストは入院患者のページに出す
-export function admitNow(p, templates, { ward, room, date }) {
+export function admitNow(p, templates, { ward, room, date, mine = true }) {
   p.ward = ward || '';
   p.room = room || '';
   p.bed = bedLabel(p.ward, p.room);
   for (const label of templates.admit || []) p.tasks.push(newTask({ label, steps: 2, kind: 'list', group: 'admit' }));
   p.location = 'inpatient';
   p.admitDate = date || today();
+  p.mine = mine !== false;
+  p.wardLog = p.ward && p.ward !== 'ER' ? [{ ward: p.ward, from: p.admitDate }] : [];
   p.ending = null;
   // 先に採血・Xp の日を選んであれば「翌日以降の採血オーダー」「翌日以降のXpオーダー」は済
   if (bloodDaysFrom(p).length) markAdmitBlood(p);
   if (xpDatesFrom(p).length) markAdmitXp(p);
 }
 
-export function moveToInpatient(p) {
+export function moveToInpatient(p, mine = true) {
   p.location = 'inpatient';
   p.admitDate = p.ending ? p.ending.at : today();
   p.ending = null;
+  p.mine = mine !== false;
+  p.wardLog = p.ward && p.ward !== 'ER' ? [{ ward: p.ward, from: p.admitDate }] : [];
 }
 
 export function moveToFollowup(p, defaultDays = 3) {

@@ -7,23 +7,39 @@ import * as M from './model.js';
 import * as K from './meds.js';
 import * as F from './nutrition.js';
 import { dayStart } from './handoff.js';
+import * as O from './oxygen.js';
 
 // ---- 病院の AI に登録するテンプレート ----
 const listOf = (arr) => arr.filter(Boolean).join('、');
 
-export function summaryPrompt(meta = {}) {
+// multi：何人分ものカルテをまとめて渡すとき（1人ずつ【MedPilot まとめ】〜【おわり】をくり返し、番号を付ける）
+export function summaryPrompt(meta = {}, { multi = false } = {}) {
   const favs = meta.favMeds && meta.favMeds.length ? meta.favMeds : K.defaultFavMeds();
   const feeds = meta.favFeeds && meta.favFeeds.length ? meta.favFeeds : F.defaultFavFeeds();
   const diet = meta.diet || { forms: F.DEFAULT_DIET_FORMS, types: F.DEFAULT_DIET_TYPES };
   const names = (cat) => listOf(favs.filter((f) => f.cat === cat).map((f) => f.name));
-  return `あなたは医師の仕事を手伝っています。
-この文のあとに貼るカルテ（入院してからの経過のまとめ）を読んで、決まった形に書き出してください。
+  const head = multi
+    ? `あなたは医師の仕事を手伝っています。
+この文のあとに、何人分かのカルテ（入院してからの経過のまとめ）を貼ります。1人ずつ読んで、決まった形に書き出してください。
 答えは、医師が文字のままコピーして、患者メモのアプリに取り込みます。形が少しでも違うと正しく取り込めないので、下の決まりを必ず守ってください。あいさつや説明は書かないでください。
 
-■ 答えの形（この順番で。見出しは中身がなくても全部書く）
+■ 何人分もあるときの決まり
+1. 1人ずつ【MedPilot まとめ】から【おわり】までを書き、次の人はその下に続けて書く。人と人の間は1行あける。
+2. 【プロフィール】の最初の行に、カルテを貼った順の番号を「番号：1」「番号：2」…と書く。
+3. ほかの人の情報を混ぜない。1人分の中には、その人のことだけを書く。
+4. 長くなって全員を書ききれないときは、人の途中で止めずに、書けた人の【おわり】まで書いて、最後に「（続きあり）」と1行書く。
+5. カルテが1人分だけのときも、同じ形で1人分を書く。
+`
+    : `あなたは医師の仕事を手伝っています。
+この文のあとに貼るカルテ（入院してからの経過のまとめ）を読んで、決まった形に書き出してください。
+答えは、医師が文字のままコピーして、患者メモのアプリに取り込みます。形が少しでも違うと正しく取り込めないので、下の決まりを必ず守ってください。あいさつや説明は書かないでください。
+`;
+  const wards = listOf(M.WARDS.filter((w) => w !== 'ER'));
+  return `${head}
+■ 答えの形（${multi ? '1人分。' : ''}この順番で。見出しは中身がなくても全部書く）
 【MedPilot まとめ】
 【プロフィール】
-年齢：
+${multi ? '番号：\n' : ''}年齢：
 性別：
 体重：
 入院日：
@@ -31,6 +47,8 @@ export function summaryPrompt(meta = {}) {
 CODE：
 【プロブレム】
 【経過】
+【病棟】
+【酸素】
 【薬】
 【培養】
 【デバイス】
@@ -45,12 +63,12 @@ CODE：
 3. 日付は必ず 2026/11/02 の形（年/月/日。月と日は2けた）。年が書いていない日付は、カルテのほかの日付から年を考えて書く。わからない日付は ? と書く。
 4. カルテに書いていないことは書かない。推測で埋めない。迷ったら書かない。
 5. 数字・日付・薬の名前は、カルテのとおり正確に写す。
-6. 患者さんの名前・ID・生年月日・住所・電話番号・病室、家族やスタッフの名前は、どこにも書かない。
+6. 患者さんの名前・ID・生年月日・住所・電話番号・病室の番号、家族やスタッフの名前は、どこにも書かない。病棟の名前は【病棟】にだけ書く。
 7. 下の「例：」で始まる行は書き方の見本。答えには「例：」を書かない。
 8. 書き終えたら、カルテと見比べて、写し間違い・書きもらしがないか確かめてから答える。
 
 ■ プロフィールの書き方
-年齢は数字だけ（例：82）。性別は 男 か 女。体重は kg の数字だけで、いちばん新しい値。入院日は今回の入院の日。主病名は今回の入院のいちばんの病名を1つ。CODE は Full、DNAR、一部制限 のどれか（書いていなければ空のまま）。
+${multi ? '番号は、カルテを貼った順の数字だけ（例：1）。' : ''}年齢は数字だけ（例：82）。性別は 男 か 女。体重は kg の数字だけで、いちばん新しい値。入院日は今回の入院の日。主病名は今回の入院のいちばんの病名を1つ。CODE は Full、DNAR、一部制限 のどれか（書いていなければ空のまま）。
 
 ■ プロブレムの書き方
 「#1 病名」の形で1行に1つ、大事な順に書く。
@@ -59,6 +77,25 @@ CODE：
 ■ 経過の書き方
 1行目は「既往：」、2行目は「アレルギー：」（なければ「アレルギー：なし」、書いていなければ「アレルギー：不明」）。
 そのあと、プロブレムごとに「#1」で始めて、経過と今の方針を2〜3行で書く。番号はプロブレムと同じにする。家族への説明（IC）の内容もここに書く。
+
+■ 病棟の書き方
+今回の入院でいた病棟を、古い順に1行に1つ：日付 病棟
+・日付は、その病棟に移った日（最初の行は入院した日）
+・病棟は ${wards} のどれか（病室の番号は書かない）
+・転棟していなければ1行だけ
+例：2026/11/02 ICU
+例：2026/11/05 4E
+
+■ 酸素の書き方
+今回の入院での酸素の変化を、古い順に1行に1つ：日付 種類 量
+・種類は 室内気、鼻カニュラ、マスク、リザーバー、HFNC、NPPV、人工呼吸器 のどれか
+・量は、鼻カニュラ・マスク・リザーバーは「2L」、HFNC は「40L 50%」（流量と FiO2）、NPPV と人工呼吸器は「FiO2 40% PEEP 8」の形
+・酸素をやめたときは「室内気」と書く。ずっと使っていなければ、入院した日の「室内気」を1行だけ
+・同じ日に何回か変えたときは、その日の最後のものだけ
+例：2026/11/02 リザーバー 10L
+例：2026/11/03 HFNC 40L 50%
+例：2026/11/08 鼻カニュラ 2L
+例：2026/11/12 室内気
 
 ■ 薬の書き方
 書くのは 抗菌薬・昇圧薬・鎮静薬・持続の点滴 だけ（内服薬やほかの点滴は書かない）。
@@ -114,9 +151,7 @@ CODE：
 これから先の予定だけ。1行に1つ：日付 やること（やることは15字くらいまで。人の名前は書かない）
 例：2026/11/30 CT 再検
 
-最後の行は【おわり】にする。
-
-ここからカルテ：
+${multi ? '1人分の最後の行は【おわり】にする。次の人は、その下に【MedPilot まとめ】から書く。\n\nここから何人分かのカルテ：' : '最後の行は【おわり】にする。\n\nここからカルテ：'}
 `;
 }
 
@@ -154,7 +189,7 @@ export function findDate(s, today = ymd(), mode = 'past', atStart = false) {
 }
 
 // 見出しの行か（【 】がなくても、見出しの言葉だけの行なら見出し）
-const HEADS = { プロフィール: 'profile', プロブレム: 'problems', 経過: 'course', 薬: 'meds', 培養: 'cultures', デバイス: 'devices', 栄養: 'nutrition', IC: 'ic', 予定: 'plans' };
+const HEADS = { プロフィール: 'profile', プロブレム: 'problems', 経過: 'course', 病棟: 'wards', 酸素: 'o2', 薬: 'meds', 培養: 'cultures', デバイス: 'devices', 栄養: 'nutrition', IC: 'ic', 予定: 'plans' };
 export function headOf(s) {
   const core = s.replace(/[\s【】[\]「」『』〔〕()<>〈〉《》|]/g, '');
   if (!core) return null;
@@ -173,11 +208,17 @@ const joinTo = (cur, s) => {
 
 // ---- それぞれの見出しの中の1行 ----
 function pProfile(s, r, today) {
-  const m = s.match(/^(年齢|性別|体重|入院日|主病名|病名|CODE|コード)\s*[:：]?\s*(.*)$/i);
+  const m = s.match(/^(番号|年齢|性別|体重|入院日|主病名|病名|CODE|コード)\s*[:：]?\s*(.*)$/i);
   if (!m) return false;
   const key = m[1].toUpperCase();
   const v = m[2].trim();
   if (blank(v)) return 0; // 見出しだけ（中身なし）：読めた数には入れない
+  if (key === '番号') {
+    const n = v.match(/(\d{1,3})/);
+    if (!n) return false;
+    r.num = Number(n[1]);
+    return 0; // 番号だけでは「読めた」に数えない
+  }
   if (key === '年齢') {
     const n = v.match(/(\d{1,3})/);
     if (n) {
@@ -402,6 +443,27 @@ function pNutrition(s, r) {
   return true;
 }
 
+// 病棟：「2026/11/05 4E」
+function pWard(s, r, today) {
+  const d = findDate(s, today, 'past', true);
+  if (!d) return false;
+  const words = d.rest.replace(/^\s*[:：]?\s*/, '').trim().split(/[\s、,（(]+/);
+  const ward = M.wardName(words[0]) || M.wardName(`${words[0]}${words[1] || ''}`);
+  if (!ward || ward === 'ER') return false;
+  r.wards.push({ ward, from: d.date });
+  return true;
+}
+
+// 酸素：「2026/11/03 HFNC 40L 50%」
+function pO2(s, r, today) {
+  const d = findDate(s, today, 'past', true);
+  if (!d) return false;
+  const e = O.parseO2(d.rest.replace(/^\s*[:：]?\s*/, ''));
+  if (!e) return false;
+  r.o2.push({ date: d.date, type: e.type, flow: e.flow, fio2: e.fio2, peep: e.peep });
+  return true;
+}
+
 function pIC(s, r, today) {
   const d = findDate(s, today, 'past');
   if (!d) return false;
@@ -418,12 +480,12 @@ function pPlan(s, r, today) {
   return true;
 }
 
-const PARSERS = { profile: pProfile, problems: pProblem, course: pCourse, meds: pMed, cultures: pCulture, devices: pDevice, nutrition: pNutrition, ic: pIC, plans: pPlan };
+const PARSERS = { profile: pProfile, problems: pProblem, course: pCourse, wards: pWard, o2: pO2, meds: pMed, cultures: pCulture, devices: pDevice, nutrition: pNutrition, ic: pIC, plans: pPlan };
 
 // ---- 答えの全体を読む ----
 // 何回かに分けて貼ったもの（重なりあり）でもよい。【MedPilot まとめ】〜【おわり】の間だけを読む
 export function parseSummaryText(text, { today = ymd(), favMeds = [] } = {}) {
-  const r = { profile: {}, problems: [], past: '', allergy: '', course: [], meds: [], cultures: [], devices: [], feeds: [], oral: null, lastIC: null, plans: [], skipped: [], complete: false, found: [], count: 0 };
+  const r = { num: null, profile: {}, problems: [], past: '', allergy: '', course: [], wards: [], o2: [], meds: [], cultures: [], devices: [], feeds: [], oral: null, lastIC: null, plans: [], skipped: [], complete: false, found: [], count: 0 };
   const ctx = { favMeds };
   const lines = String(text ?? '').split(/\r?\n/).map(cleanLine).filter(Boolean);
   const hasStart = lines.some((l) => headOf(l) === 'start');
@@ -480,6 +542,78 @@ function dedupe(r) {
   r.devices = uniqBy(r.devices, (d) => `${norm(d.type)}#${d.date}`);
   r.feeds = uniqBy(r.feeds, (f) => norm(f.name));
   r.plans = uniqBy(r.plans, (p) => `${p.date}#${norm(p.label)}`);
+  r.wards = uniqBy(r.wards, (w) => `${w.from}#${w.ward}`).sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  r.o2 = uniqBy(r.o2, (e) => `${e.date}#${e.type}#${O.o2Amount(e)}`).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+// ---- 何人分も（【MedPilot まとめ】ごとに分ける） ----
+// 最初の【MedPilot まとめ】より前の行は読まない。同じ番号の人が2回出てきたら（重ねて貼ったとき）1人にまとめる
+export function splitSummaryBlocks(text) {
+  const blocks = [];
+  let cur = null;
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const s = cleanLine(raw);
+    if (s && headOf(s) === 'start') { cur = [raw]; blocks.push(cur); continue; }
+    if (cur) cur.push(raw);
+  }
+  return blocks.map((b) => b.join('\n'));
+}
+
+export function parseSummaryMulti(text, opts = {}) {
+  const groups = [];
+  const byNum = new Map();
+  for (const t of splitSummaryBlocks(text)) {
+    const r = parseSummaryText(t, opts);
+    if (r.num !== null && byNum.has(r.num)) { byNum.get(r.num).texts.push(t); continue; }
+    const g = { texts: [t], r };
+    if (r.num !== null) byNum.set(r.num, g);
+    groups.push(g);
+  }
+  return groups
+    .map((g) => (g.texts.length > 1 ? parseSummaryText(g.texts.join('\n'), opts) : g.r))
+    .filter((r) => r.count > 0 || Object.keys(r.profile).length);
+}
+
+// 1人分のつもりの文に、何人分も入っていないか（年代・性別・入院日がちがう人がいる）
+export function looksMulti(text, opts = {}) {
+  const keys = new Set();
+  for (const t of splitSummaryBlocks(text)) {
+    const r = parseSummaryText(t, opts);
+    if (r.num !== null) keys.add(`n${r.num}`);
+    else if (Object.keys(r.profile).length) keys.add(`${r.profile.ageBand || ''}|${r.profile.sex || ''}|${r.profile.admitDate || ''}`);
+  }
+  return keys.size > 1;
+}
+
+// 「更新」のとき：どの患者の答えか（入院日・年代・性別・病名が合うほど高い）
+export function matchScore(r, p) {
+  const pf = r.profile || {};
+  let s = 0;
+  if (pf.admitDate && pf.admitDate === p.admitDate) s += 3;
+  if (pf.ageBand && pf.ageBand === p.ageBand) s += 1;
+  if (pf.sex && pf.sex === p.sex) s += 1;
+  if (pf.ageBand && p.ageBand && pf.ageBand !== p.ageBand) s -= 2;
+  if (pf.sex && p.sex && pf.sex !== p.sex) s -= 3;
+  const dx = norm(pf.disease || '');
+  if (dx && [p.disease, ...(p.problems || [])].some((x) => x && (norm(x).includes(dx) || dx.includes(norm(x))))) s += 1;
+  return s;
+}
+// それぞれの答えに、いちばん合う患者を選ぶ（同じ患者を2回は選ばない。自信がないときは選ばない）
+export function matchPatients(results, patients) {
+  const pairs = [];
+  results.forEach((r, i) => patients.forEach((p) => pairs.push({ i, p, s: matchScore(r, p) })));
+  pairs.sort((a, b) => b.s - a.s);
+  const out = results.map(() => null);
+  const used = new Set();
+  for (const x of pairs) {
+    if (x.s < 4 || out[x.i] || used.has(x.p.id)) continue;
+    // 同じ点の患者がほかにもいるときは、決めない
+    const tie = pairs.some((y) => y.i === x.i && y.p !== x.p && y.s === x.s && !used.has(y.p.id));
+    if (tie) continue;
+    out[x.i] = x.p.id;
+    used.add(x.p.id);
+  }
+  return out;
 }
 
 // 経過のまとめ（2枚目の欄に入る文）
@@ -545,6 +679,27 @@ export function buildItems(r, p, meta = {}, now = Date.now()) {
   // Problem List
   const have = new Set((p.problems || []).map(norm));
   for (const t of r.problems) add('problems', t, (q) => { q.problems = [...(q.problems || []), t]; }, { dup: have.has(norm(t)) });
+
+  // 病棟の流れ・酸素（入院患者だけ）
+  const inpat = p.location !== 'er' && p.location !== 'followup';
+  if (inpat && r.wards.length) {
+    const cur = M.wardLog(p);
+    const same = cur.length === r.wards.length && cur.every((e, i) => e.ward === r.wards[i].ward && e.from === r.wards[i].from);
+    const text = r.wards.map((w) => `${w.ward}（${md(w.from)}〜）`).join(' → ');
+    add('wards', text, (q, ctx = {}) => { M.setWardLog(q, r.wards, { keepCurrent: !!ctx.fresh }); }, { dup: same, note: p.code && cur.length && !same ? `今：${cur.map((e) => `${e.ward}（${md(e.from)}〜）`).join(' → ')}（置き換わります）` : '' });
+  }
+  if (inpat && r.o2.length) {
+    const have2 = new Set(O.o2List(p).map((e) => `${ymd(new Date(e.at))}#${e.type}#${O.o2Amount(e)}`));
+    const fresh = r.o2.filter((e) => !have2.has(`${e.date}#${e.type}#${O.o2Amount(e)}`));
+    const text = r.o2.map((e) => `${md(e.date)} ${O.o2Text(e)}`).join(' → ');
+    add('o2', text, (q) => {
+      for (const e of fresh) {
+        let at = new Date(`${e.date}T09:00:00`).getTime();
+        if (at >= dayStart(now)) at = dayStart(now) - 60000; // 今日の申し送りに出さない
+        O.addO2(q, O.newO2({ ...e, at }));
+      }
+    }, { dup: !fresh.length, note: fresh.length && fresh.length < r.o2.length ? `新しい ${fresh.length}件だけ入れます` : '' });
+  }
 
   // 薬
   for (const m of r.meds) {
@@ -664,11 +819,12 @@ export function resolveOral(o, diet = {}) {
 }
 
 // チェックしたものを入れる。入れた数を返す
-export function applyItems(p, items, picked, { course = null, now = Date.now() } = {}) {
+// fresh：今登録したばかりの患者（病棟は登録の画面で選んだものを今の病棟にする）
+export function applyItems(p, items, picked, { course = null, now = Date.now(), fresh = false } = {}) {
   let n = 0;
   for (const it of items) {
     if (!it.apply || !picked.has(it.id)) continue;
-    it.apply(p);
+    it.apply(p, { fresh });
     n++;
   }
   if (course !== null && course.trim()) {
@@ -680,6 +836,6 @@ export function applyItems(p, items, picked, { course = null, now = Date.now() }
   return n;
 }
 
-export const SECTION_TITLES = { profile: 'プロフィール', problems: 'Problem List', meds: '薬', cultures: '培養', devices: 'デバイス', nutrition: '栄養', ic: '家族IC', plans: '予定（日付つきのタスク）' };
-export const FOUND_LABELS = { profile: 'プロフィール', problems: 'プロブレム', course: '経過', meds: '薬', cultures: '培養', devices: 'デバイス', nutrition: '栄養', ic: 'IC', plans: '予定' };
+export const SECTION_TITLES = { profile: 'プロフィール', problems: 'Problem List', wards: '病棟の流れ', o2: '酸素', meds: '薬', cultures: '培養', devices: 'デバイス', nutrition: '栄養', ic: '家族IC', plans: '予定（日付つきのタスク）' };
+export const FOUND_LABELS = { profile: 'プロフィール', problems: 'プロブレム', course: '経過', wards: '病棟', o2: '酸素', meds: '薬', cultures: '培養', devices: 'デバイス', nutrition: '栄養', ic: 'IC', plans: '予定' };
 

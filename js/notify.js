@@ -141,8 +141,10 @@ function icDaysOn(p, day) {
 }
 
 export function buildMorning(patients, day) {
-  const live = patients.filter((p) => p.location !== 'past');
+  // 入院患者は担当の人だけ数える（担当外は最後に人数だけ）
+  const live = patients.filter((p) => p.location !== 'past' && !(p.location === 'inpatient' && !M.isMine(p)));
   const inp = live.filter((p) => p.location === 'inpatient');
+  const others = patients.filter((p) => p.location === 'inpatient' && !M.isMine(p)).length;
   const plan = [];
   for (const p of live) {
     for (const t of p.tasks || []) {
@@ -159,22 +161,22 @@ export function buildMorning(patients, day) {
       if (f === 'over') plan.push(`${p.code} ${m.name} 予定日数を過ぎています（${medDay(m, day)}/${m.planDays}日目）`);
     }
   }
-  const ic = inp.filter((p) => !p.ending && icDaysOn(p, day) !== null && icDaysOn(p, day) >= M.IC_WARN_DAYS).map((p) => p.code);
+  // 延ばしたアラームは、その日までは出さない
+  const ic = inp.filter((p) => M.icWarnOn(p, day)).map((p) => p.code);
   const dev = [];
   for (const p of inp) {
     for (const d of p.devices || []) {
-      if (d.removedDate) continue;
-      const n = diffDays(day, d.insertedDate) + 1;
-      if (n >= M.DEVICE_WARN_DAYS) dev.push(`${p.code} ${d.type}（${n}日目）`);
+      if (M.deviceWarnOn(d, day)) dev.push(`${p.code} ${d.type}（${M.deviceDay(d, day)}日目）`);
     }
   }
-  const lines = [`回診 ${inp.length}人`];
+  const lines = [`回診 ${inp.length}人${others ? '（担当）' : ''}`];
   const blood = inp.filter((p) => (p.bloodDays || []).includes(day)).map((p) => p.code);
   if (blood.length) lines.push(`今日の採血：${blood.length}人（${blood.join('・')}）`);
   if (plan.length) lines.push('', `今日の予定（${plan.length}）`, ...plan.map((x) => `・${x}`));
   else lines.push('', '今日の予定なし');
   if (ic.length) lines.push('', `IC 7日超：${ic.join('、')}`);
   if (dev.length) lines.push('', `デバイス 14日超：${dev.join('、')}`);
+  if (others) lines.push('', `担当外 ${others}人`);
   let message = lines.join('\n');
   // ntfy の上限（4KB）に収める
   const enc = new TextEncoder();

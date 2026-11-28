@@ -6,6 +6,7 @@ import { addDays, ymd, uuid } from './util.js';
 import { encryptId, randomCode } from './crypto.js';
 import * as K from './meds.js';
 import * as F from './nutrition.js';
+import * as O from './oxygen.js';
 
 // 薬を足す（end を渡すと終了済み）
 const med = (p, f, end = null) => {
@@ -98,6 +99,14 @@ export async function seedDemo() {
   T(e, '胸部CT', 'todo', { group: 'inpatient', due: d(4) });
   M.addDatedTasks(e, { label: 'Xp', steps: 3, kind: 'image', group: 'inpatient', dates: [d(2), d(5)] });
   e.bloodDays = [d(0), d(2), d(5)];
+  // HCU1 から 5W に転棟。酸素はリザーバー → 鼻カニュラ → 今朝 室内気
+  e.wardLog = [{ ward: 'HCU1', from: d(-6) }, { ward: '5W', from: d(-3) }];
+  e.o2 = [
+    O.newO2({ type: 'res', flow: 10, at: at(d(-6), '21:00') }),
+    O.newO2({ type: 'NC', flow: 3, at: at(d(-4), '10:00') }),
+    O.newO2({ type: 'NC', flow: 1, at: at(d(-1), '15:00') }),
+    O.newO2({ type: 'RA', at: at(t, '09:00') }),
+  ];
   M.dailySet(e, 'visit', 'done');
   M.dailySet(e, 'blood', 'yes');
   labs(e, d(-6), [['WBC', 152, 'H'], ['CRP', 12.5, 'H'], ['Alb', 2.8, 'L'], ['Hb', 10.4, 'L'], ['Plt', 18.1, ''], ['Cre', 0.66, '']]);
@@ -164,10 +173,15 @@ export async function seedDemo() {
   i.lastICDate = d(-4);
   i.transferStart = d(-7);
   i.devices = [{ id: uuid(), type: '尿カテ', insertedDate: d(-15), removedDate: null }, { id: uuid(), type: '胃管', insertedDate: d(-15), removedDate: d(-5) }];
-  M.dailySet(i, 'visit', 'done');
+  i.mine = false; // 担当外の人（担当外TODO に出る）
   await savePatient(i);
 
-  const s = await inp({ nickname: 'ケンジ', ageBand: '60', sex: 'M', ward: '6E', room: '601', disease: '敗血症性ショック', codeStatus: 'full' }, 4);
+  const s = await inp({ nickname: 'ケンジ', ageBand: '60', sex: 'M', ward: 'ICU', room: '3', disease: '敗血症性ショック', codeStatus: 'full' }, 4);
+  s.o2 = [
+    O.newO2({ type: 'vent', fio2: 60, peep: 10, at: at(d(-4), '22:00') }),
+    O.newO2({ type: 'vent', fio2: 40, peep: 8, at: at(d(-2), '09:00') }),
+    O.newO2({ type: 'vent', fio2: 30, peep: 5, at: at(d(-1), '10:00') }),
+  ];
   s.problems = ['敗血症性ショック（尿路感染症）', '急性腎障害'];
   s.lastICDate = d(-1);
   s.devices = [

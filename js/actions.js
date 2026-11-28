@@ -73,7 +73,12 @@ export async function afterChange(p) {
       { v: 'later', label: 'まだ', tone: 'btn2' },
     ]);
     if (v !== 'go') return false;
-    M.moveToInpatient(p);
+    const mine = await ui.choose('担当ですか？', '入院患者の一覧とTODOを「担当」「担当外」に分けて出します。', [
+      { v: 'mine', label: '担当', tone: 'btn' },
+      { v: 'other', label: '担当外', tone: 'btn2' },
+    ]);
+    if (!mine) return false;
+    M.moveToInpatient(p, mine === 'mine');
     await savePatient(p);
     ui.toast(p.ward === 'ER' || !p.ward ? '入院患者に移しました。「編集」から病棟と病室を入れてください' : '入院患者に移しました');
     go('inPatient', { id: p.id }, { replace: true });
@@ -157,6 +162,62 @@ function datesSheet(title, selected, { note = '', extra = [] } = {}) {
     <div class="muted small">外した日の予定は消えます。</div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="datesOk">決める</button></div>
     ${extra.map(([v, l]) => `<button class="btn3" data-act="sheetChoose" data-v="${v}">${esc(l)}</button>`).join('')}`);
+}
+
+// ---- 延ばす（アラーム・期限を別の日に回す） ----
+// 1・3・7日後、またはカレンダーで1日を選ぶ。選んだ日（YYYY-MM-DD）か null
+export async function snoozeSheet(title, sub = '選んだ日に、また TODO に出ます') {
+  const base = ymd();
+  const opts = M.SNOOZE_DAYS.map((n, i) => ({ v: addDays(base, n), label: `${n}日延ばす（${mdw(addDays(base, n))}）`, tone: i === 0 ? 'btn' : 'btn2' }));
+  opts.push({ v: '__cal', label: 'カレンダーで日を選ぶ', tone: 'btn3' });
+  const v = await ui.choose(`${esc(title)}：延ばす`, esc(sub), opts);
+  if (!v) return null;
+  if (v !== '__cal') return v;
+  const d = await ui.custom(`<div class="sheet-title">${esc(title)}：いつに延ばす？</div>
+    <div class="muted small">${esc(sub)}</div>
+    ${calendarHtml([], { from: addDays(base, 1), days: 35, single: true })}
+    <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="datesOk">決める</button></div>`);
+  return d && d.length ? d[0] : null;
+}
+
+async function snoozeIcFor(p) {
+  const d = await snoozeSheet('家族IC', '選んだ日に、また「家族IC」のアラームが出ます');
+  if (!d) return;
+  const before = p.icSnooze || null;
+  M.snoozeIc(p, d);
+  await savePatient(p);
+  render();
+  ui.toast(`家族IC：${md(d)} まで延ばしました`, async () => { p.icSnooze = before; await savePatient(p); render(); });
+}
+
+async function snoozeDeviceFor(p, d) {
+  const until = await snoozeSheet(d.type, `選んだ日に、また「${d.type}」のアラームが出ます`);
+  if (!until) return;
+  const before = d.warnFrom || null;
+  d.warnFrom = until;
+  await savePatient(p);
+  render();
+  ui.toast(`${d.type}：${md(until)} まで延ばしました`, async () => { d.warnFrom = before; await savePatient(p); render(); });
+}
+
+// ---- 担当・担当外（入院患者） ----
+export function mineSeg(val = null, id = 'mine') {
+  return `<div class="seg" data-pick="${id}"><button class="${val === true ? 'on' : ''}" data-act="pick" data-v="mine">担当</button><button class="${val === false ? 'on' : ''}" data-act="pick" data-v="other">担当外</button></div>`;
+}
+export function readMine(id = 'mine', root = document) {
+  const b = root.querySelector(`.seg[data-pick="${id}"] .on`);
+  return b ? b.dataset.v === 'mine' : null;
+}
+
+// ---- 転棟の小窓 ----
+function transferSheet(p) {
+  return ui.custom(`<div class="sheet-title">転棟する</div>
+    <div class="muted small">今：${esc(p.bed || p.ward || '病棟なし')}</div>
+    <div class="lbl">新しい病棟・病室</div>${wardRoomFields('t', '', '')}
+    <label class="lbl" for="t-date">転棟した日</label><input id="t-date" type="date" value="${ymd()}">
+    <div class="muted small">部屋だけ変わったときは「編集」から直してください（記録には残しません）。</div>
+    <div class="err" id="t-err"></div>
+    <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="transferOk" data-pid="${p.id}">転棟する</button></div>`);
 }
 
 async function addInpatientTask(p) {
@@ -372,6 +433,7 @@ export const patientActions = {
     const states = M.stateChoices(t).map(([k, l]) => ({ v: `s:${k}`, label: l, tone: k === t.state ? 'btn' : 'btn2' }));
     const more = [];
     if (t.steps === 3 && t.state === 'ordered' && N.canNotify()) more.push({ v: 'timer', label: t.timer && t.timer.at > Date.now() ? `タイマーを変える（${clock(t.timer.at)} に通知）` : 'タイマーを付ける', tone: 'btn3' });
+    if (p.location !== 'er' && M.isOpen(t) && M.isDueNow(t)) more.push({ v: 'snooze', label: '延ばす（別の日に回す）', tone: 'btn2' });
     more.push({ v: 'rename', label: '名前を変える', tone: 'btn3' });
     if (p.location !== 'er' || t.dueDate) more.push({ v: 'date', label: t.dueDate ? `日付を変える（${md(t.dueDate)}）` : '日付を付ける', tone: 'btn3' });
     more.push({ v: 'delete', label: '削除する', tone: 'danger' });
@@ -414,6 +476,16 @@ export const patientActions = {
     }
     if (v === 'timer') {
       await changeTimer(p, t);
+      return;
+    }
+    if (v === 'snooze') {
+      const d = await snoozeSheet(t.label, '選んだ日の TODO に回ります（それまでは「予定」に出ます）');
+      if (!d) return;
+      const before = t.dueDate;
+      t.dueDate = d;
+      await savePatient(p);
+      render();
+      ui.toast(`${t.label}：${md(d)} に延ばしました`, async () => { t.dueDate = before; await savePatient(p); render(); });
       return;
     }
     if (v === 'rename') {
@@ -505,9 +577,11 @@ export const patientActions = {
     const p = P(ds);
     const v = await ui.choose('家族IC', `前回から ${M.icDays(p)}日たっています`, [
       { v: 'today', label: '今日した', tone: 'btn' },
+      { v: 'snooze', label: '延ばす（アラームを止める）', tone: 'btn2' },
       { v: 'open', label: '患者のページを開く', tone: 'btn2' },
     ]);
     if (v === 'open') return openPatient(p);
+    if (v === 'snooze') return snoozeIcFor(p);
     if (v !== 'today') return;
     const before = p.lastICDate;
     p.lastICDate = ymd();
@@ -521,9 +595,11 @@ export const patientActions = {
     if (!d) return;
     const v = await ui.choose(d.type, `留置${M.deviceDay(d)}日目`, [
       { v: 'out', label: '今日抜去した', tone: 'btn' },
+      { v: 'snooze', label: '延ばす（まだ入れておく）', tone: 'btn2' },
       { v: 'open', label: '患者のページを開く', tone: 'btn2' },
     ]);
     if (v === 'open') return openPatient(p);
+    if (v === 'snooze') return snoozeDeviceFor(p, d);
     if (v !== 'out') return;
     d.removedDate = ymd();
     await savePatient(p);
@@ -610,6 +686,7 @@ export const patientActions = {
       <div class="lbl">年代</div><div class="seg wrap6" data-pick="age">${ages}</div>
       <div class="lbl">性別</div><div class="seg" data-pick="sex"><button class="${p.sex === 'M' ? 'on' : ''}" data-act="pick" data-v="M">男性</button><button class="${p.sex === 'F' ? 'on' : ''}" data-act="pick" data-v="F">女性</button></div>
       <div class="lbl">病棟・病室</div>${wardRoomFields('e', p.ward || M.parseBed(p.bed).ward, p.room || M.parseBed(p.bed).room)}
+      ${p.location === 'inpatient' ? `<div class="lbl">担当</div>${mineSeg(M.isMine(p), 'e-mine')}` : ''}
       <label class="lbl" for="e-dx">病名</label><input id="e-dx" type="text" value="${esc(p.disease)}" autocomplete="off">
       <label class="lbl" for="e-wt">体重（kg）　γ の計算に使います</label><input id="e-wt" type="text" inputmode="decimal" value="${esc(p.weight ? String(p.weight) : '')}" autocomplete="off" placeholder="例：62">
       ${p.admitDate ? `<label class="lbl" for="e-adm">入院日</label><input id="e-adm" type="date" value="${esc(p.admitDate)}">` : ''}
@@ -629,11 +706,33 @@ export const patientActions = {
     }
     const newId = r.__id;
     delete r.__id;
+    // 入院患者の病棟が変わったとき：転棟か、入力の直しか
+    const oldWard = p.ward || M.parseBed(p.bed).ward;
+    let how = null;
+    if (p.location === 'inpatient' && r.ward && r.ward !== 'ER' && oldWard && oldWard !== r.ward && M.wardLog(p).length) {
+      how = await ui.choose('病棟が変わります', `${esc(oldWard)} → ${esc(r.ward)}`, [
+        { v: 'today', label: '転棟した（今日）', tone: 'btn' },
+        { v: 'date', label: '転棟した（日付を選ぶ）', tone: 'btn2' },
+        { v: 'fix', label: '入力の直し（転棟ではない）', tone: 'btn2' },
+      ]);
+      if (!how) return;
+    }
+    let date = ymd();
+    if (how === 'date') {
+      date = await editDate(ymd());
+      if (!date) return;
+      if (p.admitDate && date < p.admitDate) return ui.toast('転棟の日は入院日より後にしてください');
+    }
     if (newId) p.encId = await encryptId(state.meta.idKeys, newId);
-    Object.assign(p, r);
+    const { ward, room, bed, ...rest } = r;
+    Object.assign(p, rest);
+    if (how === 'today' || how === 'date') M.transferWard(p, { ward, room, date });
+    else if (how === 'fix' || (ward && ward !== 'ER' && p.location === 'inpatient' && Array.isArray(p.wardLog) && p.wardLog.length)) M.fixCurrentWard(p, ward, room);
+    else Object.assign(p, { ward, room, bed });
     await remember('diseases', p.disease);
     await savePatient(p);
     render();
+    if (how === 'today' || how === 'date') ui.toast(`転棟：${oldWard} → ${ward}（${md(date)}）`);
   },
 
   editOk() {
@@ -657,6 +756,8 @@ export const patientActions = {
     if (age) out.ageBand = age.dataset.v;
     if (sex) out.sex = sex.dataset.v;
     if ($('#e-adm') && $('#e-adm').value) out.admitDate = $('#e-adm').value;
+    const mine = readMine('e-mine');
+    if (mine !== null) out.mine = mine;
     if (id1) out.__id = id1;
     $('#e-id1').value = '';
     $('#e-id2').value = '';
@@ -716,11 +817,14 @@ export const patientActions = {
     const p = P(ds);
     const d = (p.devices || []).find((x) => x.id === ds.did);
     if (!d) return;
-    const opts = [{ v: 'in', label: `入れた日を変える（${md(d.insertedDate)}）` }];
+    const opts = [];
+    if (M.deviceOver(d)) opts.push({ v: 'snooze', label: M.deviceSnoozed(d) ? `延ばす（今 ${md(d.warnFrom)} まで）` : '延ばす（まだ入れておく）', tone: 'btn' });
+    opts.push({ v: 'in', label: `入れた日を変える（${md(d.insertedDate)}）` });
     if (d.removedDate) opts.push({ v: 'out', label: `抜いた日を変える（${md(d.removedDate)}）` }, { v: 'undo', label: '抜去を取り消す' });
     opts.push({ v: 'del', label: '削除する', tone: 'danger' });
-    const v = await ui.choose(d.type, '', opts);
+    const v = await ui.choose(d.type, d.removedDate ? '' : `留置${M.deviceDay(d)}日目`, opts);
     if (!v) return;
+    if (v === 'snooze') return snoozeDeviceFor(p, d);
     if (v === 'in' || v === 'out') {
       const nd = await editDate(v === 'in' ? d.insertedDate : d.removedDate);
       if (!nd) return;
@@ -742,6 +846,7 @@ export const patientActions = {
       const r = await ui.custom(`<div class="sheet-title">入院（救急科）</div>
         <div class="muted small">すぐに入院患者の画面に移ります。入院の手続き（${n}項目）は、入院患者のページに出ます。</div>
         <div class="lbl">病棟・病室</div>${wardRoomFields('a', '', '')}
+        <div class="lbl">担当</div>${mineSeg(null, 'a-mine')}
         <label class="lbl" for="a-date">入院日</label><input id="a-date" type="date" value="${ymd()}">
         <div class="err" id="a-err"></div>
         <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="admitOk">入院にする</button></div>`);
@@ -778,7 +883,79 @@ export const patientActions = {
       $('#a-err').textContent = '病棟を選んでください';
       return;
     }
-    ui.resolveSheet({ ward, room: $('#a-room').value.normalize('NFKC').replace(/\D/g, '').slice(0, 4), date: $('#a-date').value || ymd() });
+    const mine = readMine('a-mine');
+    if (mine === null) {
+      $('#a-err').textContent = '担当か担当外かを選んでください';
+      return;
+    }
+    ui.resolveSheet({ ward, room: $('#a-room').value.normalize('NFKC').replace(/\D/g, '').slice(0, 4), date: $('#a-date').value || ymd(), mine });
+  },
+
+  // ---- 担当・担当外（1枚目のカードの印をタップ） ----
+  async toggleMine(ds) {
+    const p = P(ds);
+    const before = M.isMine(p);
+    p.mine = !before;
+    await savePatient(p);
+    render();
+    ui.toast(`${p.code}：${M.MINE_LABEL(p)}にしました`, async () => { p.mine = before; await savePatient(p); render(); });
+  },
+
+  // ---- 家族IC：延ばす（2枚目） ----
+  async icSnooze(ds) {
+    const p = P(ds);
+    if (p) await snoozeIcFor(p);
+  },
+
+  // ---- 転棟・病棟の流れ（2枚目） ----
+  async doTransfer(ds) {
+    const p = P(ds);
+    const r = await transferSheet(p);
+    if (!r) return;
+    const before = { log: p.wardLog ? p.wardLog.map((e) => ({ ...e })) : null, ward: p.ward, room: p.room, bed: p.bed };
+    const from = p.ward;
+    M.transferWard(p, r);
+    await savePatient(p);
+    render();
+    ui.toast(`転棟：${from || '—'} → ${r.ward}（${md(r.date)}）`, async () => { Object.assign(p, { wardLog: before.log, ward: before.ward, room: before.room, bed: before.bed }); await savePatient(p); render(); });
+  },
+  transferOk(ds) {
+    const p = P(ds);
+    const ward = $('#t-ward').value;
+    const err = $('#t-err');
+    const date = $('#t-date').value || ymd();
+    if (!ward || ward === 'ER') return void (err.textContent = '新しい病棟を選んでください');
+    if (ward === p.ward) return void (err.textContent = '今と同じ病棟です（部屋だけ変わるときは「編集」から）');
+    if (p.admitDate && date < p.admitDate) return void (err.textContent = '転棟の日は入院日より後にしてください');
+    if (date > ymd()) return void (err.textContent = '転棟の日は今日までにしてください');
+    ui.resolveSheet({ ward, room: $('#t-room').value.normalize('NFKC').replace(/\D/g, '').slice(0, 4), date });
+  },
+  async tapWardPeriod(ds) {
+    const p = P(ds);
+    const i = Number(ds.i);
+    const log = M.wardLog(p);
+    const e = log[i];
+    if (!e) return;
+    const opts = [{ v: 'ward', label: `病棟を変える（今 ${e.ward}）` }, { v: 'date', label: `${i === 0 ? '入った日' : '移った日'}を変える（${md(e.from)}）` }];
+    if (log.length > 1) opts.push({ v: 'del', label: 'この転棟を消す', tone: 'danger' });
+    const v = await ui.choose(`病棟：${e.ward}`, `${md(e.from)}〜`, opts);
+    if (!v) return;
+    const before = { log: p.wardLog ? p.wardLog.map((x) => ({ ...x })) : null, ward: p.ward, room: p.room, bed: p.bed };
+    if (v === 'ward') {
+      const w = await ui.choose('病棟を選ぶ', '', M.WARDS.filter((x) => x !== 'ER').map((x) => ({ v: x, label: x, tone: x === e.ward ? 'btn' : 'btn2' })));
+      if (!w || w === e.ward) return;
+      M.editWardLog(p, i, { ward: w });
+    }
+    if (v === 'date') {
+      const d = await editDate(e.from);
+      if (!d) return;
+      if (d > ymd()) return ui.toast('今日までの日にしてください');
+      M.editWardLog(p, i, { from: d });
+    }
+    if (v === 'del') M.editWardLog(p, i, null);
+    await savePatient(p);
+    render();
+    ui.toast('病棟の流れを直しました', async () => { Object.assign(p, { wardLog: before.log, ward: before.ward, room: before.room, bed: before.bed }); await savePatient(p); render(); });
   },
 
   async inEnd(ds) {

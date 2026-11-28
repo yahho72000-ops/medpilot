@@ -151,7 +151,7 @@ input:focus, textarea:focus { outline: 2px solid var(--sub); outline-offset: 0; 
 
 /* メニュー */
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.tile { height: 124px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; text-align: left; }
+.tile { min-height: 124px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; text-align: left; }
 .tile-label { font-size: 1.06rem; font-weight: 700; }
 .tile-num { font-size: 1.9rem; font-weight: 700; line-height: 1; }
 .tile-unit { font-size: .85rem; font-weight: 400; color: var(--sub); margin-left: 6px; }
@@ -380,3 +380,16 @@ body.private #privacy { display: flex; }
 .todo-sub { margin-left: auto; }
 .done-card { text-align: center; padding: 28px 16px; display: flex; flex-direction: column; gap: 6px; }
 .done-title { font-size: 1.6rem; font-weight: 800; }
+
+/* 担当・延ばす・転棟・酸素・まとめて読み込み（0.10.0） */
+.seg.wrap4 { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.chip.mine { background: var(--g-bg); color: var(--text); border: 1px solid var(--line2); font-weight: 700; }
+.chip.other { background: transparent; color: var(--sub); border: 1px dashed var(--sub); }
+.seg.filt button { font-size: .85rem; }
+.tile-subs { display: flex; flex-direction: column; gap: 1px; }
+.tile-sub.left2 { color: var(--a-tx); }
+.o2-fields { display: grid; gap: 6px; }
+.o2-f .chips-row { margin-top: 4px; }
+.graph .g-band { font-size: 9px; font-weight: 700; }
+.bulk-card { gap: 6px; }
+.bulk-card.skip { opacity: .5; }

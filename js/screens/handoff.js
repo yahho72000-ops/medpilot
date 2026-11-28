@@ -43,11 +43,21 @@ export const handoffScreen = {
     const lists = { er: listFor('er'), in: listFor('in') };
     const seg = `<div class="seg ptabs">${TABS.map(([k, l]) => `<button class="${k === tab ? 'on' : ''}" data-act="hoTab" data-v="${k}">${l} ${lists[k].length}人</button>`).join('')}</div>`;
     const list = lists[tab];
+    let body = list.map(card).join('');
+    // 入院患者：担当を上、担当外を下に分ける（担当外の人がいるときだけ見出しを出す）
+    if (tab === 'in') {
+      const mine = list.filter(M.isMine);
+      const others = list.filter((p) => !M.isMine(p));
+      if (others.length) {
+        body = `<div class="sec"><span>担当　${mine.length}人</span></div>${mine.map(card).join('') || '<div class="muted small">いません</div>'}
+          <div class="sec"><span>担当外　${others.length}人</span></div>${others.map(card).join('')}`;
+      }
+    }
     return `${header('申し送り', 'メニュー')}
       ${seg}
       <div class="ppage ho">
         <div class="muted small">「今日」は朝6時から。名前をタップすると患者のページへ。</div>
-        ${list.length ? list.map(card).join('') : emptyState(tab === 'er' ? '救急外来の患者はいません' : '入院患者はいません')}
+        ${list.length ? body : emptyState(tab === 'er' ? '救急外来の患者はいません' : '入院患者はいません')}
         <div class="muted small center">左右にスワイプで${tab === 'er' ? '入院患者' : '救急外来'}へ</div>
         <button class="btn2" data-act="hoFinish">申し送りを終える</button>
       </div>`;

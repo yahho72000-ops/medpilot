@@ -4,17 +4,18 @@ import { esc, md, mdw, ymd, dayKey } from '../util.js';
 import { state, findPatient, savePatient, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
-import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, mineChip } from './common.js';
+import { o2Block } from '../oxygenUI.js';
 import * as ui from '../ui.js';
 import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../clinical.js';
 import { nutritionBlock, memoRow } from '../nutriUI.js';
 import { summaryBlock, summaryButton } from './summary.js';
-import { listTabs, todoView, viewActions } from './todo.js';
+import { listTabs, todoView, viewActionsFor } from './todo.js';
 
 function rowChips(p) {
   const out = [];
   const d = M.dailyGet(p);
-  if (d.visit === 'todo') out.push(chip('回診 未', 'r'));
+  if (d.visit === 'todo' && M.isMine(p)) out.push(chip('回診 未', 'r'));
   if (M.bloodOpen(d.blood)) out.push(chip(M.BLOOD[d.blood].short, M.BLOOD[d.blood].tone));
   const open = M.openTasks(p);
   const admitOpen = open.filter((t) => t.group === 'admit').length;
@@ -39,16 +40,27 @@ export function setPage(n) {
 }
 
 // ---- 一覧 ----
+const IN_VIEWS = ['list', 'todo', 'other'];
+const FILTERS = { all: '全員', mine: '担当', other: '担当外' };
+const allInpatients = () => state.patients.filter((p) => p.location === 'inpatient');
+const byFilter = (list, f) => (f === 'mine' ? list.filter(M.isMine) : f === 'other' ? list.filter((p) => !M.isMine(p)) : list);
+
 export const inListScreen = {
   render(params = {}) {
     const mode = state.meta.settings.inpatientSort || 'days';
-    const list = M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), mode);
+    const filter = FILTERS[state.meta.settings.inFilter] ? state.meta.settings.inFilter : 'all';
+    const all = allInpatients();
+    const mine = all.filter(M.isMine);
+    const others = all.filter((p) => !M.isMine(p));
+    const list = M.sortInpatients(byFilter(all, filter), mode);
     const sorts = Object.entries(M.IN_SORTS)
       .map(([k, l]) => `<button class="pill ${k === mode ? 'on' : ''}" data-act="inSort" data-v="${k}">${l}</button>`)
       .join('');
+    const counts = { all: all.length, mine: mine.length, other: others.length };
+    const filters = `<div class="seg filt">${Object.entries(FILTERS).map(([k, l]) => `<button class="${k === filter ? 'on' : ''}" data-act="inFilter" data-v="${k}">${l} ${counts[k]}</button>`).join('')}</div>`;
     const rows = list
       .map((p, i) => {
-        const tag = p.ending ? `<span class="tag">${esc(M.endingLabel(p))}</span>` : '';
+        const tag = (p.ending ? `<span class="tag">${esc(M.endingLabel(p))}</span>` : '') + (M.isMine(p) ? '' : mineChip(p));
         const move = mode === 'manual'
           ? `<div class="move"><button class="mini" data-act="moveUp" data-pid="${p.id}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button><button class="mini" data-act="moveDown" data-pid="${p.id}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="下へ">▼</button></div>`
           : '';
@@ -59,20 +71,27 @@ export const inListScreen = {
           </button>${move}</div>`;
       })
       .join('');
-    const todo = params.view === 'todo';
-    return `${header(`入院患者　${list.length}人`, 'メニュー')}
-      ${list.length ? listTabs(params.view, M.remainingCount(list)) : ''}
-      <div class="ppage">
-      ${todo && list.length
-        ? todoView(list, (p) => `入院${M.hospitalDay(p)}日目`)
-        : `<div class="chips-row">${sorts}</div>
-      <div class="lrows">${rows || emptyState('入院患者はいません')}</div>`}
-      </div>
-      ${todo ? '' : `<div class="bottom-space"></div>
-      <button class="btn fixed-bottom" data-act="goRegister" data-to="in">＋ 入院患者を登録</button>`}`;
+    const view = all.length && IN_VIEWS.includes(params.view) ? params.view : 'list';
+    const sub = (p) => `入院${M.hospitalDay(p)}日目`;
+    const tabs = [['list', '患者'], ['todo', `担当TODO ${M.remainingCount(mine)}`], ['other', `担当外TODO ${M.remainingCount(others)}`]];
+    let body;
+    if (view === 'todo') body = todoView(M.sortInpatients(mine, mode), sub, { doneText: '担当の残りの TODO はありません。' });
+    else if (view === 'other') body = todoView(M.sortInpatients(others, mode), sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）' });
+    else body = `${all.length ? filters : ''}<div class="chips-row">${sorts}</div>
+      <div class="lrows">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
+    return `${header(`入院患者　${all.length}人`, 'メニュー')}
+      ${all.length ? listTabs(view, tabs) : ''}
+      <div class="ppage">${body}</div>
+      ${view !== 'list' ? '' : `<div class="bottom-space"></div>
+      <button class="btn fixed-bottom" data-act="goRegister" data-to="in">＋ 入院患者を登録・読み込む</button>`}`;
   },
   actions: {
-    ...viewActions,
+    ...viewActionsFor(IN_VIEWS),
+    async inFilter(ds) {
+      state.meta.settings.inFilter = ds.v;
+      await saveMeta('settings');
+      render();
+    },
     async inSort(ds) {
       if (ds.v === 'manual') {
         // 今の並びを手動の並びの出発点にする
@@ -87,32 +106,53 @@ export const inListScreen = {
     async moveUp(ds) { await move(ds.pid, -1); },
     async moveDown(ds) { await move(ds.pid, 1); },
     async goRegister(ds) {
-      const v = await ui.choose('入院患者を登録', '', [
+      const opts = [
         { v: 'plain', label: 'ふつうに登録', tone: 'btn' },
-        { v: 'summary', label: 'まとめカルテから登録', tone: 'btn2' },
-      ]);
+        { v: 'summary', label: 'まとめカルテから登録（1人）', tone: 'btn2' },
+        { v: 'multiNew', label: 'まとめカルテから何人も登録', tone: 'btn2' },
+      ];
+      if (allInpatients().length) opts.push({ v: 'multiUpdate', label: 'まとめカルテで何人も更新（今いる患者）', tone: 'btn2' });
+      const v = await ui.choose('入院患者を登録・読み込む', '', opts);
       if (v === 'plain') go('register', { to: ds.to });
       if (v === 'summary') {
         if (state.summaryDraft && state.summaryDraft.key !== 'new') state.summaryDraft = null;
         go('summaryImport', { id: '' });
       }
+      if (v === 'multiNew' || v === 'multiUpdate') {
+        // 前の読み込みの続きでなければ、残っている下書きは消す
+        if (!state.summaryDraft || state.summaryDraft.key !== v) { state.summaryDraft = null; state.bulkDraft = null; }
+        go('summaryImport', { id: '', mode: v });
+      }
     },
   },
 };
 
+// 手で並べる：見えている並び（絞り込みの中）で、となりと入れ替える
 async function move(pid, dir) {
-  const list = M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), 'manual');
+  const full = M.sortInpatients(allInpatients(), 'manual');
+  for (let k = 0; k < full.length; k++) {
+    if (full[k].manualOrder !== k) { full[k].manualOrder = k; await savePatient(full[k]); }
+  }
+  const list = byFilter(full, state.meta.settings.inFilter || 'all');
   const i = list.findIndex((p) => p.id === pid);
   const j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return;
-  [list[i], list[j]] = [list[j], list[i]];
-  for (let k = 0; k < list.length; k++) {
-    if (list[k].manualOrder !== k) { list[k].manualOrder = k; await savePatient(list[k]); }
-  }
+  const a = list[i];
+  const b = list[j];
+  [a.manualOrder, b.manualOrder] = [b.manualOrder, a.manualOrder];
+  await savePatient(a);
+  await savePatient(b);
   render();
 }
 
 // ---- 患者ページ ----
+// 2枚目：病棟の流れ（古い順。タップで直せる）
+function wardBlock(p) {
+  const ps = M.wardPeriods(p);
+  if (!ps.length) return '<div class="muted small">病棟が入っていません（上の「編集」から入れられます）</div>';
+  return ps.map((x, i) => `<div class="kv" data-act="tapWardPeriod" data-pid="${p.id}" data-i="${i}"><span>${x.to ? esc(x.ward) : `<b>${esc(p.bed || x.ward)}</b>`}</span><span class="${x.to ? 'muted' : ''}">${md(x.from)}〜${x.to ? md(x.to) : '（今）'}</span></div>`).join('');
+}
+
 function dailyRows(p) {
   const d = M.dailyGet(p);
   const visit = d.visit === 'done' ? chip('済', 'g') : chip('未', 'r');
@@ -179,6 +219,8 @@ export const inPatientScreen = {
       ${sec('最新の検査値')}
       ${labGrid(p)}
       <div class="grid2"><button class="btn2" data-act="openLabImport" data-pid="${p.id}">検査値を読み込む</button><button class="btn2" data-act="openGraph" data-pid="${p.id}">経過グラフ</button></div>
+      ${sec('酸素', `<button class="mini" data-act="addO2" data-pid="${p.id}">変更</button>`)}
+      <div class="card kvlist">${o2Block(p)}</div>
       ${sec('薬', `<button class="mini" data-act="addMed" data-pid="${p.id}">＋ 追加</button>`)}
       <div class="card kvlist">${medsBlock(p)}</div>
       ${sec('栄養')}
@@ -187,9 +229,11 @@ export const inPatientScreen = {
       <div class="card clist">${culturesBlock(p)}</div>
       ${sec('デバイス', `<button class="mini" data-act="addDevice" data-pid="${p.id}">＋ 追加</button>`)}
       <div class="card kvlist">${devicesBlock(p)}</div>
+      ${sec('病棟', `<button class="mini" data-act="doTransfer" data-pid="${p.id}">転棟する</button>`)}
+      <div class="card kvlist">${wardBlock(p)}</div>
       ${sec('家族IC・退院・転院')}
       <div class="card kvlist">
-        <div class="kv"><span>家族IC</span><span>${M.icWarn(p) ? chip(icText, 'r', 'bold') : `<span class="muted">${esc(icText)}</span>`}<button class="mini" data-act="icToday" data-pid="${p.id}">今日した</button></span></div>
+        <div class="kv"><span>家族IC</span><span>${M.icWarn(p) ? chip(icText, 'r', 'bold') : `<span class="muted">${esc(icText)}${M.icOver(p) && M.icSnoozeUntil(p) ? `（${md(M.icSnoozeUntil(p))}まで延長）` : ''}</span>`}${M.icOver(p) ? `<button class="mini" data-act="icSnooze" data-pid="${p.id}">延ばす</button>` : ''}<button class="mini" data-act="icToday" data-pid="${p.id}">今日した</button></span></div>
         <div class="kv" data-act="setOutlook" data-pid="${p.id}"><span>退院見込み</span><span class="muted">${esc(M.OUTLOOKS[p.outlook] || '未設定')} ›</span></div>
         <div class="kv" data-act="setTransfer" data-pid="${p.id}"><span>転院調整</span><span class="muted">${p.transferStart ? `開始 ${mdw(p.transferStart)}` : 'まだ'} ›</span></div>
       </div>

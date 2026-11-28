@@ -7,6 +7,8 @@ import { header, emptyState } from './common.js';
 import * as K from '../meds.js';
 import { num } from '../labs.js';
 import * as F from '../nutrition.js';
+import * as M from '../model.js';
+import * as O from '../oxygen.js';
 
 const W = 360;
 const L = 66; // 左の名前の幅
@@ -19,7 +21,7 @@ function range(p, period) {
   const end = p.location === 'past' && p.endedAt ? p.endedAt : ymd();
   if (period === '2w') return { start: addDays(end, -13), end };
   if (period === 'all') {
-    const ds = [p.admitDate, p.visitDate, ...(p.meds || []).map((m) => m.start), ...(p.labs || []).map((l) => l.date), ...(p.cultures || []).map((c) => c.submitted)].filter(Boolean);
+    const ds = [p.admitDate, p.visitDate, ...(p.meds || []).map((m) => m.start), ...(p.labs || []).map((l) => l.date), ...(p.cultures || []).map((c) => c.submitted), ...M.wardLog(p).map((e) => e.from), ...(p.o2 || []).map((e) => ymd(new Date(e.at)))].filter(Boolean);
     let start = ds.reduce((a, b) => (b < a ? b : a), end);
     if (diffDays(end, start) < 6) start = addDays(end, -6);
     return { start, end };
@@ -174,6 +176,54 @@ function feedRows(p, sc, start, end, y0) {
   return { svg: out, y };
 }
 
+// 帯の行（病棟・酸素）：区切りごとに色を付け、入る幅なら文字を書く
+const textW = (s) => [...String(s)].reduce((w, ch) => w + (ch.charCodeAt(0) > 255 ? 9.5 : 5.6), 0);
+function bandRow(name, segs, sc, y) {
+  let out = `<text x="0" y="${y + 12}" class="g-name">${esc(name)}</text>`;
+  for (const s of segs) {
+    if (s.b <= sc.startMs || s.a >= sc.endMs || s.b <= s.a) continue;
+    const xa = sc.xMs(s.a);
+    const xb = sc.xMs(s.b);
+    out += `<rect x="${f1(xa)}" y="${y + 1}" width="${f1(Math.max(1.5, xb - xa))}" height="15" rx="2" style="${s.style}"/>`;
+    const text = [s.text, s.short].find((t) => t && textW(t) + 6 <= xb - xa);
+    if (text) out += `<text x="${f1((xa + xb) / 2)}" y="${y + 12}" class="g-band" text-anchor="middle" style="${s.textStyle || ''}">${esc(text)}</text>`;
+  }
+  return out;
+}
+
+function endOf(p, sc) {
+  const stop = p.location === 'past' && p.endedAt ? parseYmd(p.endedAt).getTime() + 86400000 : Date.now();
+  return Math.min(stop, sc.endMs);
+}
+
+function wardSegs(p, sc) {
+  const ps = M.wardPeriods(p);
+  return ps.map((x, i) => ({
+    a: parseYmd(x.from).getTime(),
+    b: x.to ? parseYmd(x.to).getTime() : endOf(p, sc),
+    text: x.ward,
+    style: `fill:var(${i % 2 ? '--line2' : '--card2'});stroke:var(--line2);stroke-width:.6`,
+    textStyle: 'fill:var(--text)',
+  }));
+}
+
+const O2_COLOR = '#0FA3B1';
+const O2_ALPHA = [0.07, 0.22, 0.34, 0.48, 0.64, 0.8, 0.95];
+function o2Segs(p, sc) {
+  const list = O.o2List(p);
+  return list.map((e, i) => {
+    const lv = (O.O2_TYPES[e.type] || O.O2_TYPES.RA).level;
+    return {
+      a: e.at,
+      b: list[i + 1] ? list[i + 1].at : endOf(p, sc),
+      text: O.o2Text(e, { short: true }),
+      short: O.O2_TYPES[e.type] ? O.O2_TYPES[e.type].short : '',
+      style: `fill:${O2_COLOR};fill-opacity:${O2_ALPHA[lv]};stroke:${O2_COLOR};stroke-opacity:.5;stroke-width:.6`,
+      textStyle: lv >= 4 ? 'fill:#fff' : 'fill:var(--text)',
+    };
+  });
+}
+
 function cultureMarks(p, sc, start, end, y) {
   let out = '';
   for (const c of p.cultures || []) {
@@ -236,7 +286,15 @@ export const graphScreen = {
     const { start, end } = range(p, period);
     const sc = scale(start, end);
     const seg = `<div class="seg">${PERIODS.map(([k, l]) => `<button class="${k === period ? 'on' : ''}" data-act="graphPeriod" data-v="${k}">${l}</button>`).join('')}</div>`;
-    const meds = medRows(p, sc, start, end, 4);
+    // いちばん上に病棟、その下に酸素の帯（あるときだけ）
+    let bands = '';
+    let y0 = 4;
+    const ws = wardSegs(p, sc);
+    if (ws.length) { bands += bandRow('病棟', ws, sc, y0); y0 += 21; }
+    const os = o2Segs(p, sc);
+    if (os.length) { bands += bandRow('酸素', os, sc, y0); y0 += 21; }
+    const meds = medRows(p, sc, start, end, y0);
+    meds.svg = bands + meds.svg;
     const feeds = feedRows(p, sc, start, end, meds.y);
     meds.svg += feeds.svg;
     meds.y = feeds.y;
@@ -258,7 +316,7 @@ export const graphScreen = {
       ${seg}
       <div class="muted small">${md(start)}〜${md(end)}</div>
       <div class="card g-card">${topSvg}
-        <div class="g-legend">${legend}<span><span class="g-tri"></span>培養を出した日</span><span><span class="g-dot"></span>結果が出た日</span></div>
+        <div class="g-legend">${legend}<span><span class="g-tri"></span>培養を出した日</span><span><span class="g-dot"></span>結果が出た日</span>${os.length ? `<span><span class="mdot" style="background:${O2_COLOR}"></span>酸素（色が濃いほど強い）</span>` : ''}</div>
       </div>
       <div class="card g-card">${labs}<div class="g-legend"><span class="hi">● H（高い）</span><span class="lo">● L（低い）</span><span>項目は上の枠をタップして変えられます</span></div></div>`;
   },

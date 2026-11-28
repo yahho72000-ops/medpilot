@@ -1,11 +1,11 @@
 // 薬と培養：患者ページに出す部品と、タップしたときの操作
 
-import { esc, ymd, md, mdw, addDays, $ } from './util.js';
+import { esc, ymd, md, mdw, addDays, diffDays, $ } from './util.js';
 import { state, findPatient, savePatient, saveMeta } from './store.js';
 import * as K from './meds.js';
 import * as ui from './ui.js';
 import { go, render } from './router.js';
-import { afterChange } from './actions.js';
+import { afterChange, snoozeSheet } from './actions.js';
 import { chip } from './screens/common.js';
 
 const P = (ds) => findPatient(ds.pid);
@@ -299,6 +299,7 @@ export const clinicalActions = {
     const ended = K.medEnded(m);
     const opts = [];
     if (!ended && !m.end) {
+      if (!flow && K.medFinal(m)) opts.push({ v: 'extend', label: `予定を延ばす（今 ${m.planDays}日）`, tone: 'btn2' });
       if (flow) opts.push({ v: 'rate', label: '流量を変える', tone: 'btn' });
       opts.push({ v: 'endToday', label: flow ? '終了にする（今やめた）' : '終了にする（今日が最後）', tone: flow ? 'btn2' : 'btn' });
       opts.push({ v: 'endDate', label: '終了日を選ぶ' });
@@ -326,6 +327,17 @@ export const clinicalActions = {
     if (v === 'endToday') {
       K.endMed(m, ymd());
       return done(p, `${m.name} を終了にしました`);
+    }
+    if (v === 'extend') {
+      // 選んだ日を新しい最終日にして、予定の日数を増やす（例：7日 → 10日）
+      const d = await snoozeSheet(m.name, '選んだ日が新しい最終日になります（予定の日数が増えます）');
+      if (!d) return;
+      const before = m.planDays;
+      m.planDays = diffDays(d, m.start) + 1;
+      await savePatient(p);
+      render();
+      ui.toast(`${m.name}：予定 ${before}日 → ${m.planDays}日（最終日 ${md(d)}）`, async () => { m.planDays = before; await savePatient(p); render(); });
+      return;
     }
     if (v === 'endDate') {
       const d = await pickDate(`${m.name} の終了日（最後に使った日）`, m.end || ymd());
@@ -441,7 +453,7 @@ export const clinicalActions = {
       opts.push({ v: 'sens', label: '感受性を手で入れる' });
       if (c.stage !== 'submitted') opts.push({ v: 'done', label: '確認済にする' });
       opts.push({ v: 'neg', label: '陰性にする' });
-      opts.push({ v: 'defer', label: `先送り（明日 ${md(addDays(ymd(), 1))} に確認）` });
+      opts.push({ v: 'defer', label: '延ばす（別の日に確認）' });
       opts.push({ v: 'due', label: c.due ? `確認日を選ぶ（今 ${md(c.due)}）` : '確認日を選ぶ', tone: 'btn3' });
     } else {
       opts.push({ v: 'reopen', label: '確認待ちに戻す' });
@@ -473,7 +485,16 @@ export const clinicalActions = {
     }
     if (v === 'done') { K.setCultureStage(c, 'done'); return done(p, '確認済にしました'); }
     if (v === 'neg') { K.setCultureStage(c, 'negative'); return done(p, '陰性にしました'); }
-    if (v === 'defer') { K.deferCulture(c, addDays(ymd(), 1)); return done(p, `明日（${md(c.due)}）に先送りしました`); }
+    if (v === 'defer') {
+      const d = await snoozeSheet(K.cultureTitle(c), '選んだ日に、また「確認」が TODO に出ます');
+      if (!d) return;
+      const before = c.due;
+      K.deferCulture(c, d);
+      await savePatient(p);
+      render();
+      ui.toast(`${K.cultureTitle(c)}：確認を ${md(d)} に延ばしました`, async () => { c.due = before; await savePatient(p); render(); });
+      return;
+    }
     if (v === 'due') {
       const d = await pickDate('確認日', c.due || ymd());
       if (!d) return;

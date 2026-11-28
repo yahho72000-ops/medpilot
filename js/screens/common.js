@@ -5,6 +5,7 @@ import { state } from '../store.js';
 import * as M from '../model.js';
 import { latestValues, ccrOf, ccrText } from '../labs.js';
 import { nutritionLine } from '../nutrition.js';
+import { o2Line } from '../oxygenUI.js';
 
 export function header(title, backLabel, right = '') {
   const back = backLabel
@@ -36,6 +37,15 @@ export function nameLine(p) {
   return `<span class="code">${esc(p.code)}</span><span class="who">${p.bed ? `　${esc(p.bed)}` : ''}　${esc(p.nickname)}</span>`;
 }
 
+// 担当・担当外の印（入院患者）。clickable ならタップで切り替え
+export function mineChip(p, clickable = false) {
+  const mine = M.isMine(p);
+  const cls = `chip ${mine ? 'mine' : 'other'}`;
+  return clickable
+    ? `<button class="${cls}" data-act="toggleMine" data-pid="${p.id}" aria-label="${mine ? '担当（タップで担当外に）' : '担当外（タップで担当に）'}">${mine ? '担当' : '担当外'}</button>`
+    : `<span class="${cls}">${mine ? '担当' : '担当外'}</span>`;
+}
+
 // 入っていない項目（ID・あだ名・年代・性別）があるときの印
 export function missingChip(p, clickable = false) {
   if (!M.missingInfo(p)) return '';
@@ -59,12 +69,14 @@ export function profileCard(p) {
   const warns = [];
   if (M.icWarn(p)) warns.push(chip(`家族IC ${M.icDays(p)}日前`, 'r', 'bold'));
   for (const dv of M.activeDevices(p).filter(M.deviceWarn)) warns.push(chip(`${dv.type} ${M.deviceDay(dv)}日目`, 'r', 'bold'));
+  const mine = p.location === 'inpatient' ? mineChip(p, true) : '';
   return `<div class="card pcard">
-    <div class="row-between"><div class="row-gap"><span class="pcode">${esc(p.code)}</span>${missingChip(p, true)}</div>${codeBadge(p, true)}</div>
+    <div class="row-between"><div class="row-gap"><span class="pcode">${esc(p.code)}</span>${mine}${missingChip(p, true)}</div>${codeBadge(p, true)}</div>
     <div class="row-between"><div class="pname">${nick(p)}${p.bed ? `　<span class="muted">${esc(p.bed)}</span>` : ''}</div><div class="tools"><button class="mini" data-act="revealId" data-pid="${p.id}">ID</button><button class="mini" data-act="editPatient" data-pid="${p.id}">編集</button></div></div>
     <div class="muted">${esc(line)}</div>
     ${main ? `<div class="mainprob">${esc(main)}</div>` : ''}
     ${ccrLine(p)}
+    ${o2Line(p)}
     ${nutritionLine(p) ? `<div class="small">栄養：${esc(nutritionLine(p))}</div>` : ''}
     ${warns.length ? `<div class="chips-row">${warns.join('')}</div>` : ''}
   </div>`;
@@ -153,7 +165,8 @@ export function devicesBlock(p, { readonly = false } = {}) {
         return `<div class="kv muted" ${readonly ? '' : `data-act="lpDevice" data-pid="${p.id}" data-did="${d.id}"`}><span>${esc(d.type)}</span><span>${md(d.insertedDate)}〜${md(d.removedDate)}（${day}日間）</span></div>`;
       }
       const warn = M.deviceWarn(d);
-      return `<div class="kv" ${readonly ? '' : `data-act="lpDevice" data-pid="${p.id}" data-did="${d.id}"`}><span>${esc(d.type)}</span><span>${warn ? chip(`留置${day}日目`, 'r', 'bold') : `<span class="muted">留置${day}日目</span>`}${readonly ? '' : `<button class="mini" data-act="removeDevice" data-pid="${p.id}" data-did="${d.id}">抜去</button>`}</span></div>`;
+      const snoozed = M.deviceSnoozed(d) ? `（${md(d.warnFrom)}まで延長）` : '';
+      return `<div class="kv" ${readonly ? '' : `data-act="lpDevice" data-pid="${p.id}" data-did="${d.id}"`}><span>${esc(d.type)}</span><span>${warn ? chip(`留置${day}日目`, 'r', 'bold') : `<span class="muted">留置${day}日目${snoozed}</span>`}${readonly ? '' : `<button class="mini" data-act="removeDevice" data-pid="${p.id}" data-did="${d.id}">抜去</button>`}</span></div>`;
     })
     .join('');
   return rows || '<div class="muted small">なし</div>';

@@ -12,6 +12,7 @@ import { makePayload, sealBackup, openBackup } from './backup.js';
 import * as S from './summary.js';
 import { upgradeTemplates } from './store.js';
 import { labPrompt } from './labs.js';
+import * as O from './oxygen.js';
 
 const results = [];
 const eq = (name, got, want) => results.push({ name, ok: JSON.stringify(got) === JSON.stringify(want), got, want });
@@ -553,6 +554,80 @@ async function run() {
   M.setState(re.tasks[0], 'ordered');
   M.setState(re.tasks[1], 'none');
   eq('救急外来の残りTODO', M.remainingItems(re).map((x) => x.label), re.tasks.slice(2).map((t) => t.label));
+
+  // ---- 0.10.0：担当・転棟・延ばす・酸素・何人も読み込む ----
+  eq('ICU-3 を読む', M.parseBed('icu-3'), { ward: 'ICU', room: '3' });
+  eq('HCU2 12 を読む', M.parseBed('HCU2 12'), { ward: 'HCU2', room: '12' });
+  eq('病棟の名前をそろえる', [M.wardName('icu'), M.wardName('4e病棟'), M.wardName('5東')], ['ICU', '4E', '']);
+  const wMine = M.newPatient({ code: 'MIN1', location: 'inpatient', ward: '4E', admitDate: addDays(dayKey(), -3) }, tpl);
+  const wOther = M.newPatient({ code: 'OTH1', location: 'inpatient', ward: '4E', admitDate: addDays(ymd(), -2), mine: false }, tpl);
+  ok('登録の担当・担当外（入っていない人は担当）', M.isMine(wMine) && !M.isMine(wOther) && M.isMine({ location: 'inpatient' }));
+  ok('担当外は回診を残りTODOに出さない', M.remainingItems(wMine).some((x) => x.label === '回診') && !M.remainingItems(wOther).some((x) => x.label === '回診'));
+  ok('担当外も採血は出す', M.remainingItems(wOther).some((x) => x.label === '今日の採血'));
+  const bm2 = buildMorning([wMine, wOther], dayKey());
+  ok('朝の通知：担当だけ数えて、担当外は人数だけ', bm2.message.includes('回診 1人（担当）') && bm2.message.includes('担当外 1人'));
+  // 転棟
+  eq('入院したときの病棟', M.wardLog(wMine), [{ ward: '4E', from: addDays(dayKey(), -3) }]);
+  M.transferWard(wMine, { ward: 'ICU', room: '3', date: addDays(dayKey(), -1) });
+  eq('転棟した', [wMine.ward, wMine.room, wMine.bed, M.wardLog(wMine).length], ['ICU', '3', 'ICU-3', 2]);
+  M.transferWard(wMine, { ward: '4E', room: '12', date: dayKey() });
+  eq('病棟の期間', M.wardPeriods(wMine).map((x) => `${x.ward}:${x.to ? 'x' : 'now'}`), ['4E:x', 'ICU:x', '4E:now']);
+  eq('今日の転棟', M.transfersOn(wMine, dayKey()), [{ from: 'ICU', to: '4E' }]);
+  ok('申し送りの介入に転棟', handoffItems(wMine, []).acts.includes('転棟 ICU → 4E'));
+  M.editWardLog(wMine, 2, null);
+  eq('転棟を消すと前の病棟に戻る', [wMine.ward, wMine.bed], ['ICU', 'ICU']);
+  M.fixCurrentWard(wMine, 'HCU1', '5');
+  eq('入力の直しは記録を足さない', [M.wardLog(wMine).length, M.wardLog(wMine)[1].ward, wMine.bed], [2, 'HCU1', 'HCU1-5']);
+  eq('記録がない人は入院日から今の病棟', M.wardLog({ location: 'inpatient', ward: '5W', admitDate: '2026-11-01' }), [{ ward: '5W', from: '2026-11-01' }]);
+  // 延ばす
+  const zp = M.newPatient({ code: 'SNZ1', location: 'inpatient', ward: '4E', admitDate: addDays(ymd(), -20) }, tpl);
+  zp.devices = [{ id: 'sd1', type: 'ドレーン', insertedDate: addDays(ymd(), -15), removedDate: null }];
+  ok('延ばす前はアラーム', M.deviceWarn(zp.devices[0]) && M.icWarn(zp));
+  zp.devices[0].warnFrom = addDays(ymd(), 3);
+  M.snoozeIc(zp, addDays(ymd(), 2));
+  ok('延ばすとアラームが止まる', !M.deviceWarn(zp.devices[0]) && M.deviceSnoozed(zp.devices[0]) && !M.icWarn(zp) && !M.remainingItems(zp).some((x) => x.type === 'device' || x.type === 'ic'));
+  ok('延ばした日になるとまた出る', M.deviceWarnOn(zp.devices[0], addDays(ymd(), 3)) && M.icWarnOn(zp, addDays(ymd(), 2)));
+  ok('朝の通知も延ばしたデバイスは出さない', !buildMorning([zp], ymd()).message.includes('ドレーン'));
+  ok('申し送りには「◯まで延長」と出す', handoffItems(zp, []).todo.some((x) => x.startsWith('ドレーン 留置16日目') && x.includes('まで延長')));
+  zp.lastICDate = addDays(ymd(), -8);
+  ok('延ばしたあとに IC をしたら、延ばしは無効', M.icSnoozeUntil(zp) === null && M.icWarn(zp));
+  // 酸素
+  eq('酸素の書き方', [O.o2Text(O.newO2({ type: 'NC', flow: 2 })), O.o2Text(O.newO2({ type: 'HFNC', flow: 40, fio2: 50 })), O.o2Text(O.newO2({ type: 'vent', fio2: 30, peep: 5 })), O.o2Text(O.newO2({ type: 'RA', flow: 3 }))], ['鼻カニュラ 2L', 'HFNC 40L 50%', '人工呼吸器 FiO2 30% PEEP 5', '室内気']);
+  eq('酸素を文から読む', ['鼻カニュラ 2L', 'HFNC 40L 50%', 'NPPV FiO2 40% PEEP 8', '室内気', 'リザーバーマスク 10L/分'].map((s) => O.o2Text(O.parseO2(s))), ['鼻カニュラ 2L', 'HFNC 40L 50%', 'NPPV FiO2 40% PEEP 8', '室内気', 'リザーバー 10L']);
+  const xp = M.newPatient({ code: 'OXY1', location: 'inpatient', ward: 'ICU', admitDate: addDays(ymd(), -3) }, tpl);
+  const oSt = dayStart();
+  O.addO2(xp, O.newO2({ type: 'NC', flow: 2, at: oSt - 3600000 }));
+  O.addO2(xp, O.newO2({ type: 'mask', flow: 5, at: oSt + 60000 }));
+  ok('申し送りの介入に酸素の変化', handoffItems(xp, [], oSt + 120000).acts.includes('酸素 鼻カニュラ 2L → マスク 5L'));
+  eq('今の酸素', O.o2Text(O.o2At(xp, oSt + 120000)), 'マスク 5L');
+  // まとめカルテ：病棟・酸素・何人も
+  const one = (n, age, sex, adm) => ['【MedPilot まとめ】', '【プロフィール】', `番号：${n}`, `年齢：${age}`, `性別：${sex}`, `入院日：${adm}`, '主病名：肺炎', '【プロブレム】', '#1 肺炎', '【病棟】', `${adm} ICU`, '2026/11/20 4E', '【酸素】', `${adm} リザーバー 10L`, '2026/11/21 鼻カニュラ 2L', '【おわり】'].join('\n');
+  const mOpt = { today: '2026-11-29' };
+  const ms = S.parseSummaryMulti(`ここは前置き\n${one(1, 82, '男', '2026/11/18')}\n\n${one(2, 65, '女', '2026/11/19')}`, mOpt);
+  eq('何人分も：2人に分ける', ms.map((r) => [r.num, r.profile.ageBand, r.profile.sex, r.complete]), [[1, '80', 'M', true], [2, '60', 'F', true]]);
+  eq('病棟と酸素を読む', [ms[0].wards, ms[0].o2.map((e) => O.o2Text(e))], [[{ ward: 'ICU', from: '2026-11-18' }, { ward: '4E', from: '2026-11-20' }], ['リザーバー 10L', '鼻カニュラ 2L']]);
+  const cutR = S.parseSummaryMulti(`${one(1, 82, '男', '2026/11/18')}\n${one(2, 65, '女', '2026/11/19').split('\n').slice(0, 8).join('\n')}`, mOpt);
+  ok('途中で切れた人がわかる', cutR.length === 2 && cutR[0].complete && !cutR[1].complete);
+  eq('同じ番号を2回貼っても1人', S.parseSummaryMulti(`${one(1, 82, '男', '2026/11/18')}\n${one(1, 82, '男', '2026/11/18')}`, mOpt).length, 1);
+  ok('1人用に何人分も入っていたら気づく', S.looksMulti(`${one(1, 82, '男', '2026/11/18')}\n${one(2, 65, '女', '2026/11/19')}`, mOpt) && !S.looksMulti(one(1, 82, '男', '2026/11/18'), mOpt));
+  const pa = { id: 'A', admitDate: '2026-11-18', ageBand: '80', sex: 'M', disease: '肺炎', problems: [] };
+  const pb = { id: 'B', admitDate: '2026-11-19', ageBand: '60', sex: 'F', disease: '', problems: [] };
+  const pc = { id: 'C', admitDate: '2026-11-18', ageBand: '80', sex: 'F', disease: '', problems: [] };
+  eq('更新：入院日・年代・性別で患者を選ぶ', S.matchPatients(ms, [pc, pb, pa]), ['A', 'B']);
+  eq('更新：合う患者がいなければ選ばない', S.matchPatients(ms, [pc]), [null, null]);
+  const tNow = new Date(2026, 10, 29, 10, 0).getTime();
+  const sNew = M.newPatient({ code: '', location: 'inpatient', ward: '4E', admitDate: '2026-11-18' }, tpl);
+  const its = S.buildItems(ms[0], sNew, {}, tNow);
+  ok('病棟と酸素の項目ができる', its.some((x) => x.sec === 'wards') && its.some((x) => x.sec === 'o2'));
+  const reg = M.newPatient({ code: 'NEW1', location: 'inpatient', ward: '5E', room: '7', admitDate: '2026-11-18' }, tpl);
+  S.applyItems(reg, its, new Set(its.map((x) => x.id)), { fresh: true, now: tNow });
+  eq('登録の画面で選んだ病棟が今の病棟', [reg.wardLog.map((e) => e.ward), reg.bed, reg.o2.length], [['ICU', '5E'], '5E-7', 2]);
+  const upd = M.newPatient({ code: 'UPD1', location: 'inpatient', ward: 'ICU', room: '2', admitDate: '2026-11-18' }, tpl);
+  const its2 = S.buildItems(ms[0], upd, {}, tNow);
+  S.applyItems(upd, its2, new Set(its2.map((x) => x.id)), { now: tNow });
+  eq('更新では読んだ病棟の流れになる', [upd.wardLog.map((e) => e.ward), upd.ward], [['ICU', '4E'], '4E']);
+  ok('2回目は「すでにあります」', S.buildItems(ms[0], upd, {}, tNow).filter((x) => x.sec === 'wards' || x.sec === 'o2').every((x) => x.dup));
+  ok('テンプレート：複数は番号つき、どちらも病棟・酸素', /番号：/.test(S.summaryPrompt({}, { multi: true })) && /【病棟】/.test(S.summaryPrompt({})) && /【酸素】/.test(S.summaryPrompt({})) && !/番号：/.test(S.summaryPrompt({})));
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

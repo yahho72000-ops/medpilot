@@ -8,10 +8,10 @@ import { encryptId, randomCode } from '../crypto.js';
 import { header, chip, demo, codeText, patientCard, taskRow, taskChip, remainChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead } from './common.js';
 import { setPage } from './inpatient.js';
 import * as ui from '../ui.js';
-import { wardRoomFields } from '../actions.js';
+import { wardRoomFields, mineSeg, readMine } from '../actions.js';
 import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../clinical.js';
 import { nutritionBlock, memoRow } from '../nutriUI.js';
-import { summaryBlock, summaryButton, applyDraftToNew, draftProfile } from './summary.js';
+import { summaryBlock, summaryButton, applyDraftToNew, draftProfile, draftWard } from './summary.js';
 import { listTabs, todoView, viewActions } from './todo.js';
 
 // ---- 一覧 ----
@@ -32,7 +32,7 @@ export const erListScreen = {
       .join('');
     const todo = params.view === 'todo' && list.length;
     return `${header(`救急外来　${list.length}人`, 'メニュー')}
-      ${list.length ? listTabs(params.view, M.remainingCount(list)) : ''}
+      ${list.length ? listTabs(params.view, [['list', '患者'], ['todo', `残りTODO ${M.remainingCount(list)}`]]) : ''}
       <div class="ppage">
       ${todo
         ? todoView(list, (p) => `${p.visitDate.slice(5).replace('-', '/')} 来院`)
@@ -153,7 +153,8 @@ export const registerScreen = {
       <div class="field"><label class="lbl" for="r-nick">あだ名</label><input id="r-nick" type="text" autocomplete="off" placeholder="本名を連想させない名前に"></div>
       <div class="field"><div class="lbl">年代</div><div class="seg wrap6" data-pick="age">${ages}</div></div>
       <div class="field"><div class="lbl">性別</div><div class="seg" data-pick="sex"><button ${on(pf.sex, 'M')} data-act="pick" data-v="M">男性</button><button ${on(pf.sex, 'F')} data-act="pick" data-v="F">女性</button></div></div>
-      <div class="field"><div class="lbl">病棟・病室（救急外来は ER ＋ブース番号）</div>${wardRoomFields('r', to === 'er' ? 'ER' : '', '')}</div>
+      <div class="field"><div class="lbl">病棟・病室（救急外来は ER ＋ブース番号）</div>${wardRoomFields('r', to === 'er' ? 'ER' : (summary && draftWard()) || '', '')}</div>
+      <div class="field ${to === 'in' ? '' : 'hidden'}" id="mine-field"><div class="lbl">担当</div>${mineSeg(null, 'r-mine')}<div class="muted small">入院患者の一覧とTODOを「担当」「担当外」に分けて出します。</div></div>
       <div class="field"><label class="lbl" for="r-dx">病名</label><input id="r-dx" type="text" autocomplete="off" value="${esc(pf.disease || '')}">
         ${sug.length ? `<div class="chips-row">${sug.map((s) => `<button class="pill" data-act="fillDx" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}</div>
       <div class="field"><label class="lbl" for="r-wt">体重（kg）　γ の計算に使います</label><input id="r-wt" type="text" inputmode="decimal" autocomplete="off" placeholder="例：62" value="${pf.weight ? esc(String(pf.weight)) : ''}"></div>
@@ -166,6 +167,7 @@ export const registerScreen = {
     $('.seg[data-pick="to"]').addEventListener('picked', (e) => {
       const toIn = e.detail.value === 'in';
       $('#admit-field').classList.toggle('hidden', !toIn);
+      $('#mine-field').classList.toggle('hidden', !toIn);
       const ward = $('#r-ward');
       if (toIn && ward.value === 'ER') ward.value = '';
       if (!toIn && !ward.value) ward.value = 'ER';
@@ -188,6 +190,8 @@ export const registerScreen = {
       const to = pick('to') || 'er';
       const wt = $('#r-wt').value.normalize('NFKC').trim();
       if (wt && !(Number(wt) > 0 && Number(wt) < 400)) return void (err.textContent = '体重は数字（kg）で入れてください');
+      const mine = readMine('r-mine');
+      if (to === 'in' && mine === null) return void (err.textContent = '担当か担当外かを選んでください');
       if (id1 || id2) {
         if (!/^\d{8}$/.test(id1)) return void (err.textContent = '患者IDは8桁の数字で入れてください');
         if (id1 !== id2) return void (err.textContent = '2回入れたIDが一致しません');
@@ -210,6 +214,7 @@ export const registerScreen = {
           weight: wt ? Number(wt) : null,
           location: to === 'in' ? 'inpatient' : 'er',
           admitDate: $('#r-admit').value || ymd(),
+          mine: mine !== false,
         }, state.meta.templates);
         $('#r-id1').value = '';
         $('#r-id2').value = '';
