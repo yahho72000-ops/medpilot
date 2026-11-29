@@ -6,7 +6,7 @@ import { esc, mdw, addDays, dayKey } from '../util.js';
 import { state, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { render, current } from '../router.js';
-import { chip, nick, checkBtn } from './common.js';
+import { chip, nick, checkBtn, header } from './common.js';
 
 // tabs：[[view, 表示], ...]。最初が「患者」
 export function listTabs(view, tabs) {
@@ -51,7 +51,7 @@ export function todoView(list, sub = (p) => '', { doneText = '残りの TODO は
     return `<div class="card done-card"><div class="done-title">おつかれさま！</div><div class="muted">${esc(doneText)}</div></div>`;
   }
   const canPostpone = postpone && cards.some(({ p }) => M.postponable(p).length);
-  return `${cards.map(({ p, items }) => `<div class="card todo-card">
+  return `${cards.map(({ p, items }) => `<div class="card todo-card st-${M.statusOf(p)}">
       <div class="todo-top"><button class="todo-head" data-act="openPatient" data-id="${p.id}"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span><span class="muted small todo-sub">${esc(sub(p))}　›</span></button><button class="mini todo-add" data-act="addTask" data-pid="${p.id}" aria-label="${esc(p.code)} にタスクを足す">＋</button></div>
       <div class="tlist">${items.map((it) => itemRow(p, it)).join('')}</div>
     </div>`).join('')}
@@ -99,3 +99,28 @@ export function viewActionsFor(order) {
   };
 }
 export const viewActions = viewActionsFor(['list', 'todo']);
+
+// ---- TODO の画面（0.14.0〜・下のナビの「TODO」）：救急外来と入院患者（担当・担当外）の残りを全部同じように並べる ----
+// 今日｜明日（明日は入院患者だけ）。いちばん下に「まとめて延ばす」（入院患者のものだけ延ばせる）
+const whereText = (p) => (p.location === 'er' ? '救急外来' : `入院${M.hospitalDay(p)}日目${M.isMine(p) ? '' : '・担当外'}`);
+export const todoAllScreen = {
+  render(params = {}) {
+    const day = params.day === 'tomorrow' ? 'tomorrow' : 'today';
+    const er = M.sortEr(state.patients.filter((p) => p.location === 'er'));
+    const inp = M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), state.meta.settings.inpatientSort || 'days');
+    const all = [...er, ...inp];
+    const n = M.remainingCount(all);
+    const body = day === 'tomorrow'
+      ? `${tomorrowView(inp, whereText)}<div class="muted small center">明日の予定は入院患者だけです</div>`
+      : todoView(all, whereText, { doneText: '救急外来・入院患者とも、残りの TODO はありません。', postpone: inp.length ? 'all' : '' });
+    return `${header(`TODO　残り ${n}`, 'メニュー')}
+      ${dayToggle(day, M.tomorrowCount(inp))}
+      <div class="ppage">${body}</div>`;
+  },
+  actions: {
+    todoDay(ds) {
+      current().params.day = ds.v === 'tomorrow' ? 'tomorrow' : 'today';
+      render();
+    },
+  },
+};

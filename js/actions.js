@@ -891,7 +891,7 @@ export const patientActions = {
   // チェックしたもの → 延ばす日（1・3・7日後かカレンダー）。元に戻すは1回で全部
   async bulkSnooze(ds) {
     const all = M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), state.meta.settings.inpatientSort || 'days');
-    const who = all.filter((p) => (ds.scope === 'other' ? !M.isMine(p) : M.isMine(p)));
+    const who = all.filter((p) => (ds.scope === 'all' ? true : ds.scope === 'other' ? !M.isMine(p) : M.isMine(p)));
     const groups = who.map((p) => ({ p, items: M.postponable(p) })).filter((g) => g.items.length);
     if (!groups.length) return ui.toast('延ばせるものがありません');
     const body = groups.map(({ p, items }, gi) => `<div class="ck-head">${esc(p.code)}${p.bed ? `　${esc(p.bed)}` : ''}　${p.nickname ? esc(p.nickname) : 'あだ名なし'}</div>

@@ -1,7 +1,7 @@
 // MedPilot の起動、画面の登録、タップ・長押しの受け付け、自動ロック
 
 import { state, init, onPatientsChanged } from './store.js';
-import { register, go, back, actionFor, current, getStack } from './router.js';
+import { register, go, back, actionFor, current, getStack, onRender } from './router.js';
 import * as ui from './ui.js';
 import { patientActions } from './actions.js';
 import { menuScreen } from './screens/menu.js';
@@ -21,11 +21,13 @@ import { nutritionActions } from './nutriUI.js';
 import { backupActions } from './backup.js';
 import { handoffScreen } from './screens/handoff.js';
 import { changedSoon, changedNow, startNotify, flush } from './notify.js';
+import { renderNav, navActions } from './nav.js';
+import { todoAllScreen } from './screens/todo.js';
 
 const LOCK_AFTER_MS = 5 * 60 * 1000;
 
 register({
-  _global: { actions: { ...ui.sheetActions, ...patientActions, ...clinicalActions, ...nutritionActions, ...backupActions, ...summaryActions, ...oxygenActions, lockNow: () => lock(), openGraph: (ds) => go('graph', { id: ds.pid }) } },
+  _global: { actions: { ...ui.sheetActions, ...navActions, ...patientActions, ...clinicalActions, ...nutritionActions, ...backupActions, ...summaryActions, ...oxygenActions, lockNow: () => lock(), openGraph: (ds) => go('graph', { id: ds.pid }) } },
   menu: menuScreen,
   erList: erListScreen,
   erPatient: erPatientScreen,
@@ -46,6 +48,7 @@ register({
   taskSets: taskSetsScreen,
   taskSetEdit: taskSetEditScreen,
   quickLine: quickLineScreen,
+  todoAll: todoAllScreen,
   graph: graphScreen,
   handoff: handoffScreen,
   cultureImport: cultureImportScreen,
@@ -236,6 +239,9 @@ async function boot() {
   applyLook();
   // 患者のデータが変わったら、朝のまとめを作り直す（数秒まとめてから）
   onPatientsChanged(changedSoon);
+  // 下のナビ（新しい見た目のとき）：画面を描くたびに出し直す。患者のデータが変わったら TODO の数も
+  onRender(renderNav);
+  onPatientsChanged(() => renderNav());
   startNotify();
   if (!state.meta.security.pin) go('setup', { step: 'welcome' }, { reset: true });
   else go('lock', {}, { reset: true });

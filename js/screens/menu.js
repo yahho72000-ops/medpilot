@@ -149,7 +149,7 @@ export const menuScreen = {
   actions: {
     goEr() { go('erList'); },
     goIn() { go('inList'); },
-    goInTodo() { go('inList', { view: 'todo' }); },
+    goInTodo() { go('todoAll'); },
     goFollow() { go('followup'); },
     goPast() { go('past'); },
     goHandoff() { go('handoff', { tab: 'er' }); },

@@ -5,7 +5,7 @@ import { state, findPatient, savePatient, existingCodes, remember } from '../sto
 import * as M from '../model.js';
 import { go, backTo, current } from '../router.js';
 import { encryptId, randomCode } from '../crypto.js';
-import { header, chip, demo, codeText, patientCard, taskRow, taskChip, remainChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, taskChip, remainChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, isNeo } from './common.js';
 import { setPage } from './inpatient.js';
 import * as ui from '../ui.js';
 import { wardRoomFields, mineSeg, readMine } from '../actions.js';
@@ -23,7 +23,7 @@ export const erListScreen = {
         const er = p.tasks.filter((t) => t.group === 'er' && M.isDueNow(t));
         const extra = p.tasks.filter((t) => t.group !== 'er' && M.isOpen(t));
         const tag = p.ending ? `<span class="tag">${esc(M.endingLabel(p))}</span>` : '';
-        return `<button class="card pcard-list" data-act="openPatient" data-id="${p.id}">
+        return `<button class="card pcard-list ercard st-${M.statusOf(p)}" data-act="openPatient" data-id="${p.id}">
           <div class="row-between"><div class="nameline">${nameLineHtml(p)}</div>${remainChip(p)}</div>
           <div class="row-gap wrap">${missingChip(p)}${tag}<span class="muted small">${esc([demo(p), codeText(p)].filter(Boolean).join(' ・ '))}</span></div>
           <div class="chips-row">${er.map(taskChip).join('')}${extra.map(taskChip).join('')}${cultureChip(p)}</div>
@@ -39,7 +39,7 @@ export const erListScreen = {
         : `${list.length >= 2 ? '<button class="btn3" data-act="bulkTodo" data-where="er">まとめてTODO（何人にも同じタスク）</button>' : ''}
       ${list.length ? '<div class="muted small">並び：タスクが多い順</div>' : ''}
       ${cards || emptyState('救急外来の患者はいません')}
-      ${list.length ? '<div class="muted small">赤＝まだ　黄＝待ち　グレー＝済・なし</div>' : ''}`}
+      ${list.length ? `<div class="muted small">${isNeo() ? '青＝まだ　黄＝待ち　赤＝期限切れ・警告　緑・灰＝済・なし' : '赤＝まだ　黄＝待ち　グレー＝済・なし'}</div>` : ''}`}
       </div>
       ${todo ? '' : `<div class="bottom-space"></div>
       <div class="fixed-bottom grid2 two-btn"><button class="btn" data-act="quickRegister">すぐ登録</button><button class="btn2 solid" data-act="goRegister" data-to="er">＋ 詳しく登録</button></div>`}`;

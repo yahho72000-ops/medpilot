@@ -676,3 +676,57 @@ html[data-design="navy"][data-theme="light"] {
 .dprev-tabs i:first-child { background: var(--pacc); }
 .dprev-card { height: 12px; border-radius: 4px; background: var(--pcard); border-left: 3px solid var(--pacc); }
 .dprev-name { font-size: .72rem; font-weight: 700; text-align: center; line-height: 1.25; }
+
+/* ===== 0.14.0：下のナビ・TODO の画面・患者ページ・ほかの画面（新しい見た目のとき） ===== */
+#tabbar { display: none; }
+body.has-nav #tabbar {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  background: color-mix(in srgb, var(--panel) 94%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border-top: 1px solid var(--line); padding: 4px max(6px, calc((100% - 520px) / 2)) calc(env(safe-area-inset-bottom) + 2px);
+}
+.tb { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 50px; background: none; border: none; color: var(--sub); font-size: .66rem; font-weight: 600; }
+.tb .ic { width: 23px; height: 23px; }
+.tb.on { color: var(--accent); }
+.tb.on .tb-l { font-weight: 800; }
+.tb-ic { position: relative; display: inline-flex; }
+.tb-badge { position: absolute; top: -5px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-tx); font-size: .64rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--panel); }
+.tb:active { transform: scale(.94); }
+body.has-nav #app { padding-bottom: calc(env(safe-area-inset-bottom) + 84px); }
+body.has-nav .fixed-bottom { bottom: calc(env(safe-area-inset-bottom) + 66px); }
+body.has-nav #toast-layer { bottom: calc(env(safe-area-inset-bottom) + 132px); }
+
+/* 色の帯（残りTODO のカード・救急外来のカード・患者ページの上のカード） */
+.neo .todo-card, .neo .ercard, .neo .neo-pcard { --stc: var(--st-n); position: relative; overflow: hidden; padding-left: 16px; }
+.neo .todo-card::before, .neo .ercard::before, .neo .neo-pcard::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--stc); }
+.neo .st-r { --stc: var(--st-r); } .neo .st-b { --stc: var(--st-b); } .neo .st-a { --stc: var(--st-a); } .neo .st-ok { --stc: var(--st-ok); }
+.no-sbar .todo-card::before, .no-sbar .ercard::before, .no-sbar .neo-pcard::before { display: none; }
+.neo .ercard { color: var(--text); }
+
+/* 患者ページ：上のカード・見出しのアイコン・項目をカードに */
+.neo-pcard { gap: 4px; }
+.neo-pcard .pt-day-r { margin-left: auto; font-weight: 700; color: var(--text); }
+.pt-name.big { font-size: 1.5rem; }
+.neo-pcard .pcard-main { margin-top: 2px; }
+.neo-pcard .mainprob { font-size: 1rem; }
+.neo-pcard .tools { justify-content: flex-end; margin-top: 2px; }
+.sec-t { display: inline-flex; align-items: center; gap: 6px; }
+.sec-t .ic { width: 16px; height: 16px; color: var(--accent); }
+.neo .ppage > .tlist { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 0 12px; }
+.neo .ppage > .tlist > .trow:last-child { border-bottom: none; }
+.neo .future { background: var(--panel); border: 1px dashed var(--line2); border-radius: 12px; padding: 6px 12px; }
+.neo .ending { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+
+/* 過去の一覧などの行をカードに */
+.neo .lrows { gap: 8px; }
+.neo .lrow { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; color: var(--text); }
+.neo .lrow-wrap { border-bottom: none; gap: 6px; }
+
+/* 設定の行 */
+.neo .kvlist .kv { border-bottom-color: var(--line); }
+.neo .btnrow > span:last-child { color: var(--sub); }
+
+/* 申し送り */
+.neo .ho-head { color: var(--text); }
+.neo .ho-sec { border-top-color: var(--line); }
+.todo-head { flex-wrap: wrap; column-gap: 2px; }
+.todo-head > span { white-space: nowrap; }

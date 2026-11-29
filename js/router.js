@@ -5,6 +5,9 @@ import { state } from './store.js';
 const registry = {};
 let stack = [];
 let lastKey = '';
+// 描いたあとに呼ぶもの（下のナビなど）
+const renderHooks = [];
+export const onRender = (fn) => renderHooks.push(fn);
 
 export function register(screens) {
   Object.assign(registry, screens);
@@ -66,4 +69,7 @@ export function render() {
   if (scr.mount) scr.mount(app, cur.params || {});
   window.scrollTo(0, keepScroll ? y : 0);
   lastKey = key;
+  for (const fn of renderHooks) {
+    try { fn(cur); } catch (e) { console.warn(e); }
+  }
 }

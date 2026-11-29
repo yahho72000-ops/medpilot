@@ -6,6 +6,7 @@ import * as M from '../model.js';
 import { latestValues, ccrOf, ccrText } from '../labs.js';
 import { nutritionLine } from '../nutrition.js';
 import { o2Line } from '../oxygenUI.js';
+import { icon } from '../icons.js';
 
 export function header(title, backLabel, right = '') {
   const back = backLabel
@@ -70,6 +71,22 @@ export function profileCard(p) {
   if (M.icWarn(p)) warns.push(chip(`家族IC ${M.icDays(p)}日前`, 'r', 'bold'));
   for (const dv of M.activeDevices(p).filter(M.deviceWarn)) warns.push(chip(`${dv.type} ${M.deviceDay(dv)}日目`, 'r', 'bold'));
   const mine = p.location === 'inpatient' ? mineChip(p, true) : '';
+  if (isNeo()) {
+    // 新しい見た目（0.14.0〜）：上に識別番号・ベッドのラベル・入院日数、大きくあだ名、年代など、主病名と CODE。左に色の帯
+    const day = p.location === 'inpatient' ? `入院${M.hospitalDay(p)}日目` : `${md(p.visitDate)} 来院`;
+    const sub = [who, p.location === 'inpatient' ? `${md(p.admitDate)}〜` : '', wt].filter(Boolean).join(' ・ ');
+    return `<div class="card pcard neo-pcard st-${M.statusOf(p)}">
+      <div class="pt-top"><span class="pt-code">${esc(p.code)}</span>${p.bed ? `<span class="bedtag">${esc(p.bed)}</span>` : ''}<span class="pt-day-r">${esc(day)}</span></div>
+      <div class="pt-mid"><span class="pt-name big">${nick(p)}</span>${mine}${missingChip(p, true)}</div>
+      ${sub ? `<div class="muted small">${esc(sub)}</div>` : ''}
+      <div class="row-between pcard-main"><div class="mainprob">${main ? esc(main) : '<span class="muted small">主病名なし</span>'}</div>${codeBadge(p, true)}</div>
+      ${ccrLine(p)}
+      ${o2Line(p)}
+      ${nutritionLine(p) ? `<div class="small">栄養：${esc(nutritionLine(p))}</div>` : ''}
+      ${warns.length ? `<div class="chips-row">${warns.join('')}</div>` : ''}
+      <div class="tools"><button class="mini" data-act="revealId" data-pid="${p.id}">ID を表示</button><button class="mini" data-act="editPatient" data-pid="${p.id}">編集</button></div>
+    </div>`;
+  }
   return `<div class="card pcard">
     <div class="row-between"><div class="row-gap"><span class="pcode">${esc(p.code)}</span>${mine}${missingChip(p, true)}</div>${codeBadge(p, true)}</div>
     <div class="row-between"><div class="pname">${nick(p)}${p.bed ? `　<span class="muted">${esc(p.bed)}</span>` : ''}</div><div class="tools"><button class="mini" data-act="revealId" data-pid="${p.id}">ID</button><button class="mini" data-act="editPatient" data-pid="${p.id}">編集</button></div></div>
@@ -180,7 +197,16 @@ export function devicesBlock(p, { readonly = false } = {}) {
   return rows || '<div class="muted small">なし</div>';
 }
 
-export const sec = (title, right = '') => `<div class="sec"><span>${esc(title)}</span>${right}</div>`;
+// 見出し。新しい見た目では、決まった見出しに線のアイコンを付ける（0.14.0〜）
+const SEC_ICON = [
+  [/^今日のタスク|^タスク/, 'todo'], [/^入院の手続き|の準備|^死亡時/, 'clipboard'], [/^Problem List/, 'list'], [/^経過/, 'note'],
+  [/検査値|検査・説明/, 'flask'], [/^薬/, 'pill'], [/^培養/, 'germ'], [/^デバイス/, 'tube'], [/^栄養/, 'meal'], [/^酸素/, 'lungs'],
+  [/^プロフィール/, 'person'], [/^病棟/, 'building'], [/^家族IC/, 'chat'], [/^終わり方/, 'history'],
+];
+export const sec = (title, right = '') => {
+  const hit = isNeo() ? SEC_ICON.find(([re]) => re.test(title)) : null;
+  return `<div class="sec">${hit ? `<span class="sec-t">${icon(hit[1])}${esc(title)}</span>` : `<span>${esc(title)}</span>`}${right}</div>`;
+};
 
 export function emptyState(text) {
   return `<div class="empty">${esc(text)}</div>`;
