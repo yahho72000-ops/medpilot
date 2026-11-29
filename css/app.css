@@ -412,3 +412,24 @@ body.private #privacy { display: flex; }
 .todo-top { display: flex; align-items: center; gap: 8px; }
 .todo-top .todo-head { flex: 1; min-width: 0; }
 .todo-add { flex: 0 0 auto; min-width: 44px; min-height: 36px; font-size: 1.2rem; font-weight: 700; }
+/* まとめてTODO・回診まとめて済・セット・1行で入れる（0.11.0） */
+.bulk-btns { margin-top: 6px; }
+.bulk-btns .btn3 { min-height: 44px; line-height: 1.25; }
+.ck-head { font-size: .8rem; font-weight: 700; color: var(--sub); padding: 8px 0 2px; border-bottom: 1px solid var(--line); }
+.pill.set { border-color: #0FA3B1; color: #0FA3B1; font-weight: 700; }
+.right-row { display: flex; justify-content: flex-end; margin-top: -4px; }
+.set-row .mini { margin-left: 2px; }
+.set-row .tpl-label { min-width: 0; overflow-wrap: anywhere; }
+.ql-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1.5px dashed var(--line2); background: var(--card); color: var(--text); }
+.ql-entry-t { font-weight: 700; }
+.ql-text { width: 100%; min-height: 96px; font-size: 1.05rem; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line2); background: var(--card); resize: vertical; }
+.ql-card { gap: 4px; }
+.ql-card.bad { border-color: var(--r-tx); }
+.ql-who { font-size: .92rem; }
+.ql-item { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0; border-top: 1px solid var(--line); }
+.ql-item.dup { opacity: .5; }
+.ql-label { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.ql-when { color: var(--sub); font-size: .85rem; }
+.ql-item .mini { margin-left: 0; }
+.ql-rules { gap: 8px; }
+.ql-rules code { font-family: inherit; background: var(--card2); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }

@@ -1,6 +1,6 @@
 // 設定・ひな形の編集・検査項目
 
-import { esc, $ } from '../util.js';
+import { esc, uuid, $ } from '../util.js';
 import { state, saveMeta, setDemo, clearDemo, wipeAll } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
@@ -15,7 +15,7 @@ import * as F from '../nutrition.js';
 import { backupDays } from '../backup.js';
 import { TASK_NAME_NOTE } from '../actions.js';
 
-export const APP_VERSION = '0.10.2';
+export const APP_VERSION = '0.11.0';
 
 const seg = (act, cur, opts) =>
   `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -60,7 +60,7 @@ export const settingsScreen = {
       ${sec('薬')}
       <div class="card kvlist">${row('goFavMeds', 'よく使う薬（種類・組成・単位）')}${row('goNutri', '栄養（商品・食事の形態・治療食）')}</div>
       ${sec('ひな形')}
-      <div class="card kvlist">${Object.entries(M.TEMPLATE_NAMES).map(([k, l]) => row('editTpl', l, '›', `data-k="${k}"`)).join('')}</div>
+      <div class="card kvlist">${Object.entries(M.TEMPLATE_NAMES).map(([k, l]) => row('editTpl', l, '›', `data-k="${k}"`)).join('')}${row('goTaskSets', 'TODO のセット（入院患者）', `${(state.meta.taskSets || []).length}個 ›`)}</div>
       ${sec('検査値')}
       <div class="card kvlist">
         ${row('goLabItems', '検査項目（略称・単位・カルテでの名前）')}
@@ -118,6 +118,7 @@ export const settingsScreen = {
       ui.resolveSheet(true);
     },
     editTpl(ds) { go('tplEdit', { k: ds.k }); },
+    goTaskSets() { go('taskSets'); },
     goLabItems() { go('labItems'); },
     goNotify() { go('notifySettings'); },
     goFavMeds() { go('favMeds'); },
@@ -213,6 +214,119 @@ export const tplEditScreen = {
 
 const cur = () => current().params.k;
 async function saveTpl() { await saveMeta('templates'); render(); }
+
+// ---- TODO のセット（0.11.0〜。入院患者のタスクを何個かまとめて足す） ----
+const SET_OFFSETS = [0, 1, 2, 3, 4, 5, 6, 7, 10, 14];
+const sets = () => state.meta.taskSets || (state.meta.taskSets = []);
+const setOf = (id) => sets().find((x) => x.id === id);
+async function saveSets() { await saveMeta('taskSets'); render(); }
+async function askOffset(label, cur = 0) {
+  const v = await ui.choose(`${label}：いつ？`, '「その日」＝セットを使った日（今日、またはカレンダーで選んだ日）', SET_OFFSETS.map((n) => ({ v: String(n), label: M.OFFSET_TEXT(n), tone: n === cur ? 'btn' : 'btn2' })));
+  return v === null ? null : Number(v);
+}
+
+export const taskSetsScreen = {
+  render() {
+    const list = sets();
+    const cards = list.map((x, i) => `<div class="card set-card">
+        <div class="row-between"><b>${esc(x.name)}</b><span class="nowrap">
+          <button class="mini" data-act="setUp" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button>
+          <button class="mini" data-act="setEdit" data-id="${esc(x.id)}">直す</button>
+          <button class="mini danger-tx" data-act="setDel" data-id="${esc(x.id)}">削除</button></span></div>
+        <div class="muted small">${esc(M.setSummary(x) || '中身がありません')}</div>
+      </div>`).join('');
+    return `${header('TODO のセット', '設定')}
+      <div class="muted small">何個かのタスクを、ボタン1つで足せます（入院患者）。タスクを足す画面の色の付いたボタン・まとめてTODO・1行で入れる（「ジロー 入院2日目」のようにセットの名前を書く）で使えます。患者ページの「今のタスクをセットにする」からも作れます。</div>
+      ${cards || '<div class="card"><div class="muted small">まだありません</div></div>'}
+      <button class="btn2" data-act="setNew">＋ セットを作る</button>`;
+  },
+  actions: {
+    setEdit(ds) { go('taskSetEdit', { id: ds.id }); },
+    async setUp(ds) {
+      const a = sets();
+      const i = Number(ds.i);
+      if (i < 1) return;
+      [a[i - 1], a[i]] = [a[i], a[i - 1]];
+      await saveSets();
+    },
+    async setDel(ds) {
+      const x = setOf(ds.id);
+      if (!x) return;
+      const ok = await ui.choose(`セット「${x.name}」を削除しますか？`, '患者に足したタスクは消えません。', [{ v: 'yes', label: '削除する', tone: 'danger' }]);
+      if (ok !== 'yes') return;
+      const before = sets().slice();
+      state.meta.taskSets = sets().filter((s) => s !== x);
+      await saveSets();
+      ui.toast('削除しました', async () => { state.meta.taskSets = before; await saveSets(); });
+    },
+    async setNew() {
+      const name = await ui.promptText({ title: 'セットを作る', label: 'セットの名前', placeholder: '例：入院2日目、術後' });
+      if (!name) return;
+      if (sets().some((x) => x.name.normalize('NFKC').trim() === name.normalize('NFKC'))) return ui.toast('同じ名前のセットがあります');
+      const x = { id: uuid(), name, items: [] };
+      sets().push(x);
+      await saveMeta('taskSets');
+      go('taskSetEdit', { id: x.id });
+    },
+  },
+};
+
+export const taskSetEditScreen = {
+  render({ id }) {
+    const x = setOf(id);
+    if (!x) return `${header('TODO のセット', 'セット')}<div class="muted">このセットはありません</div>`;
+    const rows = (x.items || []).map((it, i) => {
+      const blood = M.isBloodName(it.label);
+      return `<div class="tpl-row set-row"><span class="tpl-label">${esc(it.label)}</span>
+        <button class="mini" data-act="setItemOff" data-i="${i}">${M.OFFSET_TEXT(it.offset)}</button>
+        ${blood ? '<span class="muted tiny">今日の採血</span>' : `<button class="mini" data-act="setItemSteps" data-i="${i}">${it.steps === 3 ? '3段階' : '2段階'}</button>`}
+        <button class="mini danger-tx" data-act="setItemDel" data-i="${i}">削除</button></div>`;
+    }).join('');
+    return `${header(`セット：${x.name}`, 'セット')}
+      <div class="card kvlist"><button class="kv btnrow" data-act="setRename"><span>名前</span><span class="muted">${esc(x.name)} ›</span></button></div>
+      <div class="card tpl-list">${rows || '<div class="muted small">タスクがありません。下の「＋ タスクを足す」から入れてください。</div>'}</div>
+      <button class="btn2" data-act="setItemAdd">＋ タスクを足す</button>
+      <div class="muted small">「その日」＝セットを使った日（今日、またはカレンダーで選んだ日）。「翌日」「3日後」は、その日から数えます。2段階＝未 → 済、3段階＝オーダー → 確認。採血・血液検査は「今日の採血」の予定日になります。</div>`;
+  },
+  actions: {
+    async setRename() {
+      const x = setOf(current().params.id);
+      const t = await ui.promptText({ title: '名前を変える', value: x.name });
+      if (!t || t === x.name) return;
+      if (sets().some((s) => s !== x && s.name.normalize('NFKC').trim() === t.normalize('NFKC'))) return ui.toast('同じ名前のセットがあります');
+      x.name = t;
+      await saveSets();
+    },
+    async setItemAdd() {
+      const x = setOf(current().params.id);
+      const sug = ['血液検査', 'Xp', ...(state.meta.history.tasks || []).filter((s) => s !== 'Xp' && !M.isBloodName(s))];
+      const label = await ui.promptText({ title: 'タスクを足す', label: 'タスクの名前', placeholder: '例：Xp、心電図', suggestions: sug, note: TASK_NAME_NOTE });
+      if (!label) return;
+      const off = await askOffset(label, 0);
+      x.items = [...(x.items || []), { label, offset: off === null ? 0 : off, steps: M.defaultSteps(label, (state.meta.history && state.meta.history.taskSteps) || {}) }];
+      await saveSets();
+    },
+    async setItemOff(ds) {
+      const x = setOf(current().params.id);
+      const it = x.items[Number(ds.i)];
+      const off = await askOffset(it.label, it.offset || 0);
+      if (off === null) return;
+      it.offset = off;
+      await saveSets();
+    },
+    async setItemSteps(ds) {
+      const x = setOf(current().params.id);
+      const it = x.items[Number(ds.i)];
+      it.steps = it.steps === 3 ? 2 : 3;
+      await saveSets();
+    },
+    async setItemDel(ds) {
+      const x = setOf(current().params.id);
+      x.items.splice(Number(ds.i), 1);
+      await saveSets();
+    },
+  },
+};
 
 // ---- 検査項目 ----
 export const labItemsScreen = {

@@ -36,7 +36,8 @@ export const erListScreen = {
       <div class="ppage">
       ${todo
         ? todoView(list, (p) => `${p.visitDate.slice(5).replace('-', '/')} 来院`)
-        : `${list.length ? '<div class="muted small">並び：タスクが多い順</div>' : ''}
+        : `${list.length >= 2 ? '<button class="btn3" data-act="bulkTodo" data-where="er">まとめてTODO（何人にも同じタスク）</button>' : ''}
+      ${list.length ? '<div class="muted small">並び：タスクが多い順</div>' : ''}
       ${cards || emptyState('救急外来の患者はいません')}
       ${list.length ? '<div class="muted small">赤＝まだ　黄＝待ち　グレー＝済・なし</div>' : ''}`}
       </div>

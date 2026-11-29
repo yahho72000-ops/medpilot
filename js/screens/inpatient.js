@@ -11,6 +11,7 @@ import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../cli
 import { nutritionBlock, memoRow } from '../nutriUI.js';
 import { summaryBlock, summaryButton } from './summary.js';
 import { listTabs, todoView, viewActionsFor, initialView } from './todo.js';
+import { canMakeSet } from '../actions.js';
 
 function rowChips(p) {
   const out = [];
@@ -78,7 +79,7 @@ export const inListScreen = {
     let body;
     if (view === 'todo') body = todoView(M.sortInpatients(mine, mode), sub, { doneText: '担当の残りの TODO はありません。' });
     else if (view === 'other') body = todoView(M.sortInpatients(others, mode), sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）' });
-    else body = `${all.length ? `${filters}<button class="btn3 mine-pick" data-act="pickMine">担当を選ぶ（チェックで付け外し）</button>` : ''}<div class="chips-row">${sorts}</div>
+    else body = `${all.length ? `${filters}<div class="grid3 bulk-btns"><button class="btn3" data-act="pickMine">担当を選ぶ</button><button class="btn3" data-act="bulkTodo" data-where="in">まとめてTODO</button><button class="btn3" data-act="bulkVisit">回診まとめて済</button></div>` : ''}<div class="chips-row">${sorts}</div>
       <div class="lrows">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
     return `${header(`入院患者　${all.length}人`, 'メニュー')}
       ${all.length ? listTabs(view, tabs) : ''}
@@ -235,6 +236,7 @@ export const inPatientScreen = {
       <div class="tlist">${dailyRows(p)}${clinicalTodayRows(p)}${todayTasks.map((t) => taskRow(p, t)).join('')}</div>
       ${plans.length ? `<div class="future">${plans.map((g) => `<div class="frow" data-act="tapPlanGroup" data-pid="${p.id}" data-k="${esc(g.key)}" ${g.blood ? 'data-blood="1"' : ''}>予定　${esc(g.label)}　${g.dates.map((d) => (g.dates.length === 1 ? mdw(d) : md(d))).join('・')}</div>`).join('')}</div>` : ''}
       <button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button>
+      ${canMakeSet(p) ? `<div class="right-row"><button class="mini" data-act="makeSet" data-pid="${p.id}">今のタスクをセットにする</button></div>` : ''}
       ${p.ending ? '' : `<button class="btn3" data-act="inEnd" data-pid="${p.id}">終わり方を選ぶ（退院・転院・転科・死亡）</button>`}
       <div class="muted small center">左右にスワイプで「詳細」へ</div>
       </div>`;

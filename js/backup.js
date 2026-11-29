@@ -12,7 +12,7 @@ import { render } from './router.js';
 import { cancelEverything } from './notify.js';
 
 export const FORMAT = 'medpilot-backup';
-const META_IN = ['settings', 'templates', 'labItems', 'history', 'idKeys', 'favMeds', 'favFeeds', 'diet'];
+const META_IN = ['settings', 'templates', 'labItems', 'history', 'idKeys', 'favMeds', 'favFeeds', 'diet', 'taskSets'];
 
 // 書き出す中身（暗号化する前）
 export function makePayload(meta, patients, now = Date.now(), appVersion = '') {

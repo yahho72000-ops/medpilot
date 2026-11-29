@@ -60,8 +60,12 @@ export const menuScreen = {
     // 入院患者：担当外の人がいれば、担当と担当外を分けて出す
     const inSub = !c.inp ? '' : !c.inOtherN ? left(c.inMine, c.inp)
       : `<span class="tile-subs"><span class="tile-sub ${c.inMine ? 'left' : 'done'}">担当 ${c.inMine ? `残り ${c.inMine}` : 'おつかれさま！'}</span><span class="tile-sub ${c.inOther ? 'left2' : 'done'}">担当外 ${c.inOther ? `残り ${c.inOther}` : 'なし'}</span></span>`;
+    // 1行で入れる（入院患者がいるときだけ）
+    const quick = c.inp
+      ? `<button class="ql-entry" data-act="goQuickLine"><span class="ql-entry-t">✎ 1行で TODO を入れる</span><span class="muted small">例：ジロー 明日 採血、マツ CT</span></button>`
+      : '';
     return `<div class="brand-hdr"><div class="brand">MedPilot</div><div class="muted">${todayJa()}</div></div>
-      ${alertBox}${install}
+      ${quick}${alertBox}${install}
       <div class="tiles">
         ${tile('goEr', '救急外来', c.er, '人', '', left(c.erLeft, c.er))}
         ${tile('goIn', '入院患者', c.inp, '人', '', inSub)}

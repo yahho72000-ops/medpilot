@@ -407,6 +407,91 @@ export function quickNext(t) {
   return nextState(t);
 }
 
+// ---- まとめて足す（0.11.0〜：まとめてTODO・1行で入れる・TODO のセット） ----
+// items：[{ label, steps, dates: null か ['YYYY-MM-DD', …], blood }]
+// dates が null なら今日のタスク（日付なし）。日付つきは3段階なら「オーダー済」から（カレンダーと同じ）
+// 同じ日に同じ名前のタスク（未・待ち）がもうあれば足さない。採血（入院患者）は「今日の採血」の予定日にする
+const sameName = (s) => String(s || '').normalize('NFKC').trim();
+export function addPlanItems(p, items, key = dayKey()) {
+  const r = { added: 0, skipped: 0 };
+  const group = p.location === 'inpatient' ? 'inpatient' : p.location === 'followup' ? 'followup' : 'er';
+  const inp = p.location === 'inpatient';
+  for (const it of items) {
+    const name = sameName(it.label);
+    if (!name) continue;
+    const dates = it.dates ? [...new Set(it.dates)].filter((d) => d >= key).sort() : null;
+    if (dates && !dates.length) continue;
+    if (it.blood && inp) {
+      const days = dates || [key];
+      const cur = bloodDaysFrom(p, key);
+      const fresh = days.filter((d) => !cur.includes(d));
+      r.skipped += days.length - fresh.length;
+      if (fresh.length) {
+        setBloodDays(p, [...cur, ...fresh], key);
+        markAdmitBlood(p);
+        r.added += fresh.length;
+      }
+      continue;
+    }
+    const same = (t) => sameName(t.label) === name && isOpen(t) && t.group !== 'admit';
+    const steps = it.steps === 3 ? 3 : 2;
+    const kind = taskKind(it.label);
+    if (!dates) {
+      if (p.tasks.some((t) => same(t) && (!t.dueDate || t.dueDate <= key))) r.skipped++;
+      else { p.tasks.push(newTask({ label: it.label, steps, kind, group })); r.added++; }
+      continue;
+    }
+    for (const d of dates) {
+      if (p.tasks.some((t) => same(t) && (t.dueDate === d || (d === key && !t.dueDate)))) { r.skipped++; continue; }
+      addDatedTasks(p, { label: it.label, steps, kind, group, dates: [d] });
+      r.added++;
+    }
+    if (inp && isXpName(it.label)) markAdmitXp(p);
+  }
+  return r;
+}
+
+// TODO のセット：set = { id, name, items: [{ label, offset（0＝その日・1＝翌日…）, steps }] }
+// bases：「その日」にする日（カレンダーで選んだ日。何日でも）。null なら今日（その日の分は今日のタスク）
+export function expandSet(set, bases = null, key = dayKey()) {
+  const out = [];
+  for (const x of (set && set.items) || []) {
+    if (!sameName(x.label)) continue;
+    const off = Math.max(0, Number(x.offset) || 0);
+    const dates = bases && bases.length ? bases.map((b) => addDays(b, off)) : off ? [addDays(key, off)] : null;
+    out.push({ label: x.label, steps: x.steps === 3 ? 3 : 2, dates, blood: isBloodName(x.label) });
+  }
+  return out;
+}
+export const OFFSET_TEXT = (n) => (!n ? 'その日' : n === 1 ? '翌日' : `${n}日後`);
+// セットの中身を短く（例：その日 採血・Xp ／ 翌日 採血）
+export function setSummary(set) {
+  const by = new Map();
+  for (const x of (set && set.items) || []) {
+    const off = Math.max(0, Number(x.offset) || 0);
+    if (!by.has(off)) by.set(off, []);
+    by.get(off).push(x.label);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, ls]) => `${OFFSET_TEXT(n)} ${ls.join('・')}`).join(' ／ ');
+}
+// 患者のタスクからセットの中身を作る：いちばん早い日を「その日」にして、ほかはその何日後か
+// list：[{ label, steps, date }]（date が null なら今日）
+export function setItemsFrom(list, key = dayKey()) {
+  const rows = list.map((x) => ({ ...x, date: x.date || key }));
+  if (!rows.length) return [];
+  const base = rows.reduce((m, x) => (x.date < m ? x.date : m), rows[0].date);
+  const seen = new Set();
+  const out = [];
+  for (const x of rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    const offset = Math.max(0, diffDays(x.date, base));
+    const k = `${sameName(x.label)}#${offset}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ label: x.label, offset, steps: x.steps === 3 ? 3 : 2 });
+  }
+  return out;
+}
+
 // 1枚目の「予定」：同じ名前の予定をまとめて1行に（採血の予定日も1行）
 export function planGroups(p, keep = () => true, key = dayKey()) {
   const groups = new Map();

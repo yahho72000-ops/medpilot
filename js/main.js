@@ -9,7 +9,8 @@ import { erListScreen, erPatientScreen, registerScreen } from './screens/er.js';
 import { inListScreen, inPatientScreen } from './screens/inpatient.js';
 import { labImportScreen, labConfirmScreen } from './screens/lab.js';
 import { followupScreen, pastScreen, pastViewScreen } from './screens/followup.js';
-import { settingsScreen, tplEditScreen, labItemsScreen, notifySettingsScreen, favMedsScreen, nutriSettingsScreen, applyLook } from './screens/settings.js';
+import { settingsScreen, tplEditScreen, labItemsScreen, notifySettingsScreen, favMedsScreen, nutriSettingsScreen, taskSetsScreen, taskSetEditScreen, applyLook } from './screens/settings.js';
+import { quickLineScreen } from './screens/quickline.js';
 import { lockScreen, setupScreen, lock } from './screens/lock.js';
 import { graphScreen } from './screens/graph.js';
 import { cultureImportScreen, cultureConfirmScreen } from './screens/culture.js';
@@ -42,6 +43,9 @@ register({
   notifySettings: notifySettingsScreen,
   favMeds: favMedsScreen,
   nutriSettings: nutriSettingsScreen,
+  taskSets: taskSetsScreen,
+  taskSetEdit: taskSetEditScreen,
+  quickLine: quickLineScreen,
   graph: graphScreen,
   handoff: handoffScreen,
   cultureImport: cultureImportScreen,

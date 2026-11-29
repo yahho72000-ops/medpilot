@@ -1,6 +1,6 @@
 // 患者まわりの共通の操作（どの画面からでも使う）
 
-import { esc, ymd, addDays, md, mdw, dayKey, $, $$ } from './util.js';
+import { esc, ymd, addDays, md, mdw, dayKey, uuid, $, $$ } from './util.js';
 import { calendarHtml, calSelected, toggleCalDay } from './calendar.js';
 import { state, findPatient, savePatient, removePatient, saveMeta, remember, wipeIds } from './store.js';
 import * as M from './model.js';
@@ -157,14 +157,18 @@ async function taskSheet(p, { title = 'タスクを追加', withDate = false, de
 
 // 入院患者のタスクの小窓：名前（血液検査・Xp はボタン）・段階・日付（今日／カレンダーで何日でも）
 const PRESETS = ['血液検査', 'Xp'];
-function taskSheetMulti() {
-  const sug = (state.meta.history.tasks || []).filter((s) => !PRESETS.includes(s) && !M.isBloodName(s)).slice(0, 10);
+export const taskSets = () => state.meta.taskSets || [];
+const findSet = (id) => taskSets().find((x) => x.id === id);
+function taskSheetMulti({ title = 'タスクを追加' } = {}) {
+  const setNames = new Set(taskSets().map((x) => x.name));
+  const sug = (state.meta.history.tasks || []).filter((s) => !PRESETS.includes(s) && !M.isBloodName(s) && !setNames.has(s)).slice(0, 10);
+  const sets = taskSets().map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
   const chips = [...PRESETS, ...sug].map((s) => `<button class="pill" data-act="taskPreset" data-v="${esc(s)}">${esc(s)}</button>`).join('');
-  const pr = ui.custom(`<div class="sheet-title">タスクを追加</div>
+  const pr = ui.custom(`<div class="sheet-title">${esc(title)}</div>
     <label class="lbl" for="sheet-input">名前</label>
     <input id="sheet-input" type="text" autocomplete="off" placeholder="例：Xp、喀痰培養の提出">
-    <div class="chips-row">${chips}</div>
-    <div class="muted small" id="ts-quick">名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。</div>
+    <div class="chips-row">${sets}${chips}</div>
+    <div class="muted small" id="ts-quick">名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。${sets ? '色の付いたボタンはセット（何個かまとめて）です。' : ''}</div>
     <div id="ts-blood" class="card small hidden">選んだ日の「今日の採血」が「あり（確認未）」になります（タスクにはなりません）。</div>
     <div id="ts-steps"><div class="lbl">段階（名前から自動で選びます）</div>
       ${stepsSeg(2)}</div>
@@ -178,10 +182,90 @@ function taskSheetMulti() {
   watchSteps();
   $('.seg[data-pick="when"]').addEventListener('picked', (e) => {
     $('#ts-cal').classList.toggle('hidden', e.detail.value !== 'dates');
-    $('#ts-quick').textContent = e.detail.value === 'dates' ? '名前のボタンは名前を入れるだけ。日を選んで「追加する」を押してください。' : '名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。';
+    const hasSets = taskSets().length > 0;
+    $('#ts-quick').textContent = e.detail.value === 'dates'
+      ? `名前のボタンは名前を入れるだけ。日を選んで「追加する」を押してください。${hasSets ? 'セットは、日を選んでから押すと、その日を「その日」にして足します。' : ''}`
+      : `名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。${hasSets ? '色の付いたボタンはセット（何個かまとめて）です。' : ''}`;
   });
   return pr;
 }
+
+// ---- まとめて足す（まとめてTODO・1行で入れる・セット）：元に戻すは1回で全員分 ----
+const snapPlan = (p) => JSON.parse(JSON.stringify({ tasks: p.tasks, bloodDays: p.bloodDays || [], daily: p.daily || {} }));
+function restorePlan(p, s) { p.tasks = s.tasks; p.bloodDays = s.bloodDays; p.daily = s.daily; }
+
+// 小窓の答え → 足すもの
+function itemsFor(r) {
+  if (r.set) return M.expandSet(findSet(r.set), r.dates, dayKey());
+  return [{ label: r.label, steps: r.steps, dates: r.dates || null, blood: !!r.blood }];
+}
+
+// pairs：[{ p, items }]。足した数を返す（toast は msg(結果) で作る）
+export async function applyPlans(pairs, msg) {
+  const key = dayKey();
+  const snaps = pairs.map(({ p }) => [p, snapPlan(p)]);
+  const res = { added: 0, skipped: 0, people: 0, samePeople: 0 };
+  for (const { p, items } of pairs) {
+    const r = M.addPlanItems(p, items, key);
+    res.added += r.added;
+    res.skipped += r.skipped;
+    if (r.added) res.people++;
+    else if (r.skipped) res.samePeople++;
+    if (r.added) await savePatient(p);
+  }
+  const seen = new Set();
+  for (const { items, fromSet } of pairs) {
+    if (fromSet) continue;
+    for (const it of items) if (!it.blood && !it.setName && !seen.has(it.label)) { seen.add(it.label); await rememberTask(it.label, it.steps); }
+  }
+  render();
+  const undo = res.added ? async () => { for (const [p, s] of snaps) { restorePlan(p, s); await savePatient(p); } render(); } : undefined;
+  ui.toast(msg(res), undo);
+  return res;
+}
+
+// 同じもの（1つのタスクかセット）を何人にも
+async function addPlanTo(ps, r) {
+  const items = itemsFor(r);
+  if (!items.length) return ui.toast('このセットには中身がありません（設定 → TODO のセット）');
+  const name = r.set ? `「${(findSet(r.set) || {}).name || 'セット'}」` : r.label;
+  const when = r.dates ? r.dates.map(md).join('・') : '今日';
+  await applyPlans(ps.map((p) => ({ p, items, fromSet: !!r.set })), (x) => {
+    if (!x.added) return `${name}：同じものがもうあるので、足していません`;
+    if (ps.length === 1) return r.set ? `${name}を足しました${x.skipped ? '（同じものは足していません）' : ''}` : `${name}を足しました（${when}）`;
+    return `${name}：${x.people}人に足しました${x.samePeople ? `（${x.samePeople}人は同じものがあったので足していません）` : ''}`;
+  });
+}
+
+// 患者をチェックで選ぶ小窓。groups：[{ head, list }]、buttons：[['mine','担当を全員'], …]。選んだ id の Set か null
+export function pickPatients({ title, note = '', groups, buttons = [], okLabel = '決める', sub = () => '' }) {
+  const row = (p) => `<label class="ck-row"><input type="checkbox" data-pk-id="${p.id}" data-mine="${M.isMine(p) ? 1 : 0}"><span class="ck-body"><span><span class="code">${esc(p.code)}</span>${p.bed ? `　${esc(p.bed)}` : ''}　${p.nickname ? esc(p.nickname) : '<span class="muted">あだ名なし</span>'}</span><span class="muted small">${esc(sub(p))}</span></span></label>`;
+  const body = groups.filter((g) => g.list.length).map((g) => `${g.head ? `<div class="ck-head">${esc(g.head)}</div>` : ''}${g.list.map(row).join('')}`).join('');
+  return ui.custom(`<div class="sheet-title">${esc(title)}</div>
+    ${note ? `<div class="muted small">${esc(note)}</div>` : ''}
+    ${buttons.length ? `<div class="chips-row">${buttons.map(([v, l]) => `<button class="pill" data-act="pkSet" data-v="${v}">${esc(l)}</button>`).join('')}</div>` : ''}
+    <div class="ck-list mine-list">${body}</div>
+    <div class="err" id="pk-err"></div>
+    <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="pkOk">${esc(okLabel)}</button></div>`);
+}
+
+// 今のタスクからセットを作る小窓の候補：今日のタスク（済んだものも今日の分は）と予定、採血の予定日
+function setCandidates(p) {
+  const key = dayKey();
+  const out = [];
+  for (const t of p.tasks) {
+    if (t.group === 'admit' || t.group === 'er' || M.isBloodName(t.label)) continue;
+    const doneToday = !M.isOpen(t) && t.state !== 'none' && t.doneAt && dayKey(new Date(t.doneAt)) === key;
+    if (!M.isOpen(t) && !doneToday) continue;
+    // 期限切れ・日付なしは今日として扱う
+    out.push({ label: t.label, steps: t.steps, date: t.dueDate && t.dueDate > key ? t.dueDate : null });
+  }
+  for (const d of M.bloodDaysFrom(p, key)) out.push({ label: '血液検査', steps: 3, date: d === key ? null : d });
+  const seen = new Set();
+  return out.filter((x) => { const k = `${x.label.normalize('NFKC').trim()}#${x.date || ''}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0));
+}
+export const canMakeSet = (p) => setCandidates(p).length >= 2;
 function updateTaskSheet() {
   const blood = M.isBloodName($('#sheet-input').value);
   $('#ts-blood').classList.toggle('hidden', !blood);
@@ -293,6 +377,7 @@ function transferSheet(p) {
 async function addInpatientTask(p) {
   const r = await taskSheetMulti();
   if (!r) return;
+  if (r.set) return addPlanTo([p], r);
   if (r.blood) {
     const key = dayKey();
     const dates = r.dates || [key];
@@ -728,8 +813,112 @@ export const patientActions = {
     const on = $('.seg[data-pick="steps"] .on');
     ui.resolveSheet({ label, steps: on ? Number(on.dataset.v) : 2, dates, blood: M.isBloodName(label) });
   },
+  // セットのボタン：「今日」ならすぐ足す。「日付を選ぶ」なら、選んだ日を「その日」にする
+  taskSet(ds) {
+    const when = $('.seg[data-pick="when"] .on');
+    if (!when || when.dataset.v === 'today') return void ui.resolveSheet({ set: ds.v, dates: null });
+    const dates = calSelected();
+    if (!dates.length) return void ($('#sheet-err').textContent = '先にカレンダーで「その日」にする日を選んでから、セットを押してください');
+    ui.resolveSheet({ set: ds.v, dates });
+  },
   calDay(ds, el) { toggleCalDay(el); },
   datesOk() { ui.resolveSheet(calSelected()); },
+
+  // ---- 患者を選ぶ小窓（まとめてTODO・回診をまとめて済） ----
+  pkSet(ds) {
+    for (const x of $$('input[data-pk-id]')) x.checked = ds.v === 'all' ? true : ds.v === 'mine' ? x.dataset.mine === '1' : false;
+  },
+  pkOk() {
+    const ids = new Set($$('input[data-pk-id]').filter((x) => x.checked).map((x) => x.dataset.pkId));
+    if (!ids.size) return void ($('#pk-err').textContent = '1人以上選んでください');
+    ui.resolveSheet(ids);
+  },
+
+  // ---- まとめてTODO（入院患者・救急外来）：人を選ぶ → タスク → みんなに足す ----
+  async bulkTodo(ds) {
+    const inp = ds.where !== 'er';
+    const list = inp
+      ? M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), state.meta.settings.inpatientSort || 'days')
+      : M.sortEr(state.patients.filter((p) => p.location === 'er'));
+    if (!list.length) return;
+    const ids = await pickPatients({
+      title: 'まとめてTODO：だれに足す？',
+      note: 'チェックした人みんなに、同じタスクを足します。',
+      groups: [{ list }],
+      buttons: inp ? [['mine', '担当を全員'], ['all', '全員'], ['none', '全部外す']] : [['all', '全員'], ['none', '全部外す']],
+      okLabel: '次へ',
+      sub: (p) => (inp ? [M.isMine(p) ? '' : '担当外', `入院${M.hospitalDay(p)}日目`] : [`${md(p.visitDate)} 来院`]).filter(Boolean).join(' ・ '),
+    });
+    if (!ids) return;
+    const ps = list.filter((p) => ids.has(p.id));
+    const title = `${ps.length}人に足す：タスク`;
+    if (inp) {
+      const r = await taskSheetMulti({ title });
+      if (r) await addPlanTo(ps, r);
+      return;
+    }
+    const r = await taskSheet(null, { title });
+    if (r) await addPlanTo(ps, { label: r.label, steps: r.steps, dates: null, blood: false });
+  },
+
+  // ---- 回診をまとめて済（入院患者）：回った人にチェック ----
+  async bulkVisit() {
+    const all = M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), state.meta.settings.inpatientSort || 'days');
+    const notYet = (p) => M.dailyGet(p).visit !== 'done';
+    const mine = all.filter((p) => M.isMine(p) && notYet(p));
+    const other = all.filter((p) => !M.isMine(p) && notYet(p));
+    if (!mine.length && !other.length) return ui.toast('回診がまだの人はいません');
+    const ids = await pickPatients({
+      title: '回診をまとめて済',
+      note: '回った人にチェックを入れて「済にする」を押してください。',
+      groups: [{ head: `担当（まだ ${mine.length}人）`, list: mine }, { head: `担当外（まだ ${other.length}人）`, list: other }],
+      buttons: mine.length ? [['mine', '担当を全員'], ['none', '全部外す']] : [],
+      okLabel: '済にする',
+      sub: (p) => `入院${M.hospitalDay(p)}日目`,
+    });
+    if (!ids) return;
+    const ps = all.filter((p) => ids.has(p.id));
+    const before = ps.map((p) => [p, M.dailyGet(p).visit]);
+    for (const p of ps) { M.dailySet(p, 'visit', 'done'); await savePatient(p); }
+    render();
+    ui.toast(`回診：${ps.length}人を済にしました`, async () => {
+      for (const [p, v] of before) { M.dailySet(p, 'visit', v); await savePatient(p); }
+      render();
+    });
+  },
+
+  // ---- 今のタスクをセットにする（入院患者のページから） ----
+  async makeSet(ds) {
+    const p = P(ds);
+    const cands = setCandidates(p);
+    if (!cands.length) return ui.toast('セットにできるタスクがありません（今日と予定のタスクから作ります）');
+    const key = dayKey();
+    const rows = cands.map((x, i) => `<label class="ck-row"><input type="checkbox" data-ms-i="${i}" checked><span class="ck-body"><span>${esc(x.label)}</span><span class="muted small">${x.date ? mdw(x.date) : `今日（${md(key)}）`}</span></span></label>`).join('');
+    const r = await ui.custom(`<div class="sheet-title">今のタスクをセットにする</div>
+      <label class="lbl" for="ms-name">セットの名前</label>
+      <input id="ms-name" type="text" autocomplete="off" placeholder="例：入院2日目、術後">
+      <div class="muted small">チェックしたものを1つのセットにします。いちばん早い日を「その日」にして、ほかは「翌日」「3日後」のようにします。あとで 設定 →「TODO のセット」で直せます。</div>
+      <div class="ck-list mine-list">${rows}</div>
+      <div class="err" id="ms-err"></div>
+      <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="makeSetOk">作る</button></div>`);
+    if (!r) return;
+    const set = { id: uuid(), name: r.name, items: M.setItemsFrom(r.idx.map((i) => cands[i]), key) };
+    state.meta.taskSets = [...taskSets(), set];
+    await saveMeta('taskSets');
+    render();
+    ui.toast(`セット「${set.name}」を作りました（${set.items.length}個）`, () => go('taskSetEdit', { id: set.id }), '中身を見る');
+  },
+  makeSetOk() {
+    const name = ($('#ms-name').value || '').trim();
+    const err = $('#ms-err');
+    if (!name) return void (err.textContent = 'セットの名前を入れてください');
+    if (taskSets().some((x) => x.name.normalize('NFKC').trim() === name.normalize('NFKC'))) return void (err.textContent = '同じ名前のセットがあります');
+    const idx = $$('input[data-ms-i]').filter((x) => x.checked).map((x) => Number(x.dataset.msI));
+    if (!idx.length) return void (err.textContent = '1つ以上チェックしてください');
+    ui.resolveSheet({ name, idx });
+  },
+
+  goQuickLine() { go('quickLine'); },
 
   // 1枚目の「予定」の行：日を選び直す
   async tapPlanGroup(ds) {
