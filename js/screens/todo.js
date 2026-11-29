@@ -1,15 +1,25 @@
 // 一覧の「残りTODO」ページ（入院患者は担当・担当外に分ける、救急外来は1つ）。患者ごとに、今やることだけを並べる
-// 項目をタップすると、患者ページと同じ選択肢がその場で出る。全部終わったら「おつかれさま！」
+// 左の丸を押すと1タップで済・次の段階へ。行をタップすると、患者ページと同じ選択肢がその場で出る。
+// カードの「＋」で、患者ページを開かずにタスクを足せる。全部終わったら「おつかれさま！」
 
 import { esc } from '../util.js';
+import { state, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { render, current } from '../router.js';
-import { chip, nick } from './common.js';
+import { chip, nick, checkBtn } from './common.js';
 
 // tabs：[[view, 表示], ...]。最初が「患者」
 export function listTabs(view, tabs) {
   const cur = tabs.some(([v]) => v === view) ? view : tabs[0][0];
   return `<div class="seg ptabs" role="tablist">${tabs.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" role="tab" aria-selected="${v === cur}" data-act="listView" data-v="${v}">${esc(l)}</button>`).join('')}</div>`;
+}
+
+// 開いたときのタブ：前に見ていたタブ（0.10.2〜）。params.view に入れておく（スワイプの位置と合わせるため）
+export function initialView(name, params, order) {
+  const saved = (state.meta.settings.lastView || {})[name];
+  const v = order.includes(params.view) ? params.view : order.includes(saved) ? saved : order[0];
+  params.view = v;
+  return v;
 }
 
 const ACT = {
@@ -21,8 +31,17 @@ const ACT = {
   device: (it) => `data-act="todoDevice" data-did="${it.id}"`,
 };
 
+function itemCheck(p, it) {
+  if (it.type === 'task') return checkBtn(p, 'task', `data-tid="${it.id}"`);
+  if (it.type === 'daily') return checkBtn(p, it.f, '', it.f === 'blood' && M.dailyGet(p).blood === 'yes' ? 'mid' : '');
+  if (it.type === 'culture') return checkBtn(p, 'culture', `data-cid="${it.id}"`);
+  if (it.type === 'med') return checkBtn(p, 'med', `data-mid="${it.id}"`);
+  if (it.type === 'device') return checkBtn(p, 'device', `data-did="${it.id}"`);
+  return checkBtn(p, it.type);
+}
+
 function itemRow(p, it) {
-  return `<div class="trow" ${ACT[it.type](it)} data-pid="${p.id}"><div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div><div class="tstate">${chip(it.state, it.tone)}</div></div>`;
+  return `<div class="trow" ${ACT[it.type](it)} data-pid="${p.id}">${itemCheck(p, it)}<div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div><div class="tstate">${chip(it.state, it.tone)}</div></div>`;
 }
 
 export function todoView(list, sub = (p) => '', { doneText = '残りの TODO はありません。', note = '' } = {}) {
@@ -31,18 +50,20 @@ export function todoView(list, sub = (p) => '', { doneText = '残りの TODO は
     return `<div class="card done-card"><div class="done-title">おつかれさま！</div><div class="muted">${esc(doneText)}</div></div>`;
   }
   return `${cards.map(({ p, items }) => `<div class="card todo-card">
-      <button class="todo-head" data-act="openPatient" data-id="${p.id}"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span><span class="muted small todo-sub">${esc(sub(p))}　›</span></button>
+      <div class="todo-top"><button class="todo-head" data-act="openPatient" data-id="${p.id}"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span><span class="muted small todo-sub">${esc(sub(p))}　›</span></button><button class="mini todo-add" data-act="addTask" data-pid="${p.id}" aria-label="${esc(p.code)} にタスクを足す">＋</button></div>
       <div class="tlist">${items.map((it) => itemRow(p, it)).join('')}</div>
     </div>`).join('')}
-    <div class="muted small center">結果待ち（オーダー済）と明日以降の予定は出しません${note ? `<br>${esc(note)}` : ''}</div>`;
+    <div class="muted small center">左の丸で済。結果待ち（オーダー済）と明日以降の予定は出しません${note ? `<br>${esc(note)}` : ''}</div>`;
 }
 
-// 「患者」と「残りTODO」を切り替える（右から／左から少し動かす）
+// 「患者」と「残りTODO」を切り替える（右から／左から少し動かす）。見ていたタブは覚えておく
 export function switchView(v, order = ['list', 'todo']) {
   const cur = current();
   const was = order.includes(cur.params.view) ? cur.params.view : order[0];
   if (was === v || !order.includes(v)) return false;
   cur.params.view = v;
+  state.meta.settings.lastView = { ...(state.meta.settings.lastView || {}), [cur.name]: v };
+  saveMeta('settings');
   render();
   const el = document.querySelector('.ppage');
   if (el) el.classList.add(order.indexOf(v) > order.indexOf(was) ? 'from-right' : 'from-left');

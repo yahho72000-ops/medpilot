@@ -5,7 +5,8 @@ import { calendarHtml, calSelected, toggleCalDay } from './calendar.js';
 import { state, findPatient, savePatient, removePatient, saveMeta, remember, wipeIds } from './store.js';
 import * as M from './model.js';
 import * as ui from './ui.js';
-import { go, back, backTo, render, current } from './router.js';
+import { go, back, backTo, render, current, actionFor } from './router.js';
+import * as K from './meds.js';
 import { openPrivate, decryptId, encryptId } from './crypto.js';
 import { historyOf } from './labs.js';
 import * as N from './notify.js';
@@ -110,19 +111,48 @@ async function editDate(initial) {
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="dateOk">決定</button></div>`);
 }
 
+// ---- 段階（未→済／オーダー→確認）：名前から自動で選ぶ。自分で押したら、その小窓ではそのまま ----
+const stepsMemo = () => (state.meta.history && state.meta.history.taskSteps) || {};
+const stepsSeg = (n = 2) => `<div class="seg" data-pick="steps"><button class="${n === 2 ? 'on' : ''}" data-act="pick" data-v="2">未 → 済</button><button class="${n === 3 ? 'on' : ''}" data-act="pick" data-v="3">オーダー → 確認</button></div>`;
+function setStepsFor(name) {
+  const seg = $('.seg[data-pick="steps"]');
+  if (!seg || seg.dataset.manual) return;
+  const n = String(M.defaultSteps(name, stepsMemo()));
+  seg.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === n));
+}
+function readSteps(name) {
+  const seg = $('.seg[data-pick="steps"]');
+  if (seg && seg.dataset.manual) { const on = seg.querySelector('.on'); if (on) return Number(on.dataset.v); }
+  return M.defaultSteps(name, stepsMemo());
+}
+function watchSteps() {
+  const seg = $('.seg[data-pick="steps"]');
+  if (seg) seg.addEventListener('picked', () => { seg.dataset.manual = '1'; });
+  const inp = $('#sheet-input');
+  if (inp) inp.addEventListener('input', () => setStepsFor(inp.value));
+}
+// 足したタスクの名前と段階を覚える（次から候補のボタンと、段階の自動に使う）
+async function rememberTask(label, steps) {
+  const h = state.meta.history;
+  h.taskSteps = { ...(h.taskSteps || {}), [String(label).normalize('NFKC').trim()]: steps };
+  await remember('tasks', label);
+}
+
 async function taskSheet(p, { title = 'タスクを追加', withDate = false, defaultDate = '' } = {}) {
   const sug = state.meta.history.tasks || [];
   const html = `<div class="sheet-title">${esc(title)}</div>
     <label class="lbl" for="sheet-input">タスクの名前</label>
     <input id="sheet-input" type="text" autocomplete="off" placeholder="例：喀痰培養の提出">
-    ${sug.length ? `<div class="chips-row">${sug.slice(0, 12).map((s) => `<button class="pill" data-act="sheetSuggest" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : ''}
-    <div class="lbl">段階</div>
-    <div class="seg" data-pick="steps"><button class="on" data-act="pick" data-v="2">未 → 済</button><button data-act="pick" data-v="3">オーダー → 確認</button></div>
+    ${sug.length ? `<div class="chips-row">${sug.slice(0, 12).map((s) => `<button class="pill" data-act="taskQuick" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div><div class="muted small">名前のボタンを押すと、すぐ追加します。</div>` : ''}
+    <div class="lbl">段階（名前から自動で選びます）</div>
+    ${stepsSeg(2)}
     ${withDate ? `<label class="lbl" for="sheet-date">日付（予定・期限）</label><input id="sheet-date" type="date" value="${esc(defaultDate)}">` : ''}
     <div class="warn-a small">${TASK_NAME_NOTE}</div>
     <div class="err" id="sheet-err"></div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOk">追加する</button></div>`;
-  return ui.custom(html);
+  const pr = ui.custom(html);
+  watchSteps();
+  return pr;
 }
 
 // 入院患者のタスクの小窓：名前（血液検査・Xp はボタン）・段階・日付（今日／カレンダーで何日でも）
@@ -134,9 +164,10 @@ function taskSheetMulti() {
     <label class="lbl" for="sheet-input">名前</label>
     <input id="sheet-input" type="text" autocomplete="off" placeholder="例：Xp、喀痰培養の提出">
     <div class="chips-row">${chips}</div>
+    <div class="muted small" id="ts-quick">名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。</div>
     <div id="ts-blood" class="card small hidden">選んだ日の「今日の採血」が「あり（確認未）」になります（タスクにはなりません）。</div>
-    <div id="ts-steps"><div class="lbl">段階</div>
-      <div class="seg" data-pick="steps"><button class="on" data-act="pick" data-v="2">未 → 済</button><button data-act="pick" data-v="3">オーダー → 確認</button></div></div>
+    <div id="ts-steps"><div class="lbl">段階（名前から自動で選びます）</div>
+      ${stepsSeg(2)}</div>
     <div class="lbl">日付</div>
     <div class="seg" data-pick="when"><button class="on" data-act="pick" data-v="today">今日</button><button data-act="pick" data-v="dates">日付を選ぶ（何日でも）</button></div>
     <div id="ts-cal" class="hidden">${calendarHtml([])}<div class="muted small" id="ts-cal-note">3段階のものは「オーダー済（結果待ち）」から始まります。</div></div>
@@ -144,7 +175,11 @@ function taskSheetMulti() {
     <div class="err" id="sheet-err"></div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOkMulti">追加する</button></div>`);
   $('#sheet-input').addEventListener('input', updateTaskSheet);
-  $('.seg[data-pick="when"]').addEventListener('picked', (e) => $('#ts-cal').classList.toggle('hidden', e.detail.value !== 'dates'));
+  watchSteps();
+  $('.seg[data-pick="when"]').addEventListener('picked', (e) => {
+    $('#ts-cal').classList.toggle('hidden', e.detail.value !== 'dates');
+    $('#ts-quick').textContent = e.detail.value === 'dates' ? '名前のボタンは名前を入れるだけ。日を選んで「追加する」を押してください。' : '名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。';
+  });
   return pr;
 }
 function updateTaskSheet() {
@@ -162,6 +197,41 @@ function datesSheet(title, selected, { note = '', extra = [] } = {}) {
     <div class="muted small">外した日の予定は消えます。</div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="datesOk">決める</button></div>
     ${extra.map(([v, l]) => `<button class="btn3" data-act="sheetChoose" data-v="${v}">${esc(l)}</button>`).join('')}`);
+}
+
+// タスクの状態を変える（選択肢からも、丸いチェックからも）。タイマー・家族IC の日・元に戻す・次の流れ
+async function applyTaskState(p, t, s) {
+  const before = { state: t.state, doneAt: t.doneAt, ic: p.lastICDate };
+  M.setState(t, s);
+  if (t.kind === 'ic' && s === 'done') p.lastICDate = ymd();
+  // タイマー：オーダー済（依頼済）で予約、確認済・なし・未で取り消す
+  let timerMin = 0;
+  if (s === 'ordered' && t.steps === 3) {
+    timerMin = N.defaultTimer(t);
+    if (timerMin) await N.setTaskTimer(p, t, timerMin);
+    else await N.clearTaskTimer(t);
+  } else if (s === 'done' || s === 'none' || s === 'todo') {
+    await N.clearTaskTimer(t);
+  }
+  await savePatient(p);
+  render();
+  if (M.progress(p)) {
+    await afterChange(p);
+    return;
+  }
+  if (s === 'ordered' && t.steps === 3 && N.canNotify()) {
+    const msg = t.timer ? `${t.label}：${timerMin}分後に通知します` : `${t.label}：${M.stateInfo(t).text}`;
+    ui.toast(msg, () => changeTimer(p, t), t.timer ? '変更' : 'タイマー');
+    return;
+  }
+  ui.toast(`${t.label}：${M.stateInfo(t).text}`, async () => {
+    t.state = before.state;
+    t.doneAt = before.doneAt;
+    p.lastICDate = before.ic;
+    await N.clearTaskTimer(t);
+    await savePatient(p);
+    render();
+  });
 }
 
 // ---- 延ばす（アラーム・期限を別の日に回す） ----
@@ -242,14 +312,16 @@ async function addInpatientTask(p) {
     return;
   }
   const kind = M.taskKind(r.label);
+  let added = null;
   if (r.dates) M.addDatedTasks(p, { label: r.label, steps: r.steps, kind, group: 'inpatient', dates: r.dates });
-  else p.tasks.push(M.newTask({ label: r.label, steps: r.steps, kind, group: 'inpatient' }));
+  else { added = M.newTask({ label: r.label, steps: r.steps, kind, group: 'inpatient' }); p.tasks.push(added); }
   // Xp の日を選んだら、入院の手続きの「翌日以降のXpオーダー」も済
   const admitXp = !!r.dates && M.isXpName(r.label) && M.markAdmitXp(p);
-  await remember('tasks', r.label);
+  await rememberTask(r.label, r.steps);
   await savePatient(p);
   render();
   if (r.dates) ui.toast(`${r.label}：${r.dates.map(md).join('・')}${admitXp ? '（入院の手続きも済）' : ''}`);
+  else ui.toast(`${r.label}を足しました（今日）`, async () => { p.tasks = p.tasks.filter((x) => x !== added); await savePatient(p); render(); });
   if (admitXp && M.progress(p)) await afterChange(p);
 }
 
@@ -442,36 +514,7 @@ export const patientActions = {
     if (v.startsWith('s:')) {
       const s = v.slice(2);
       if (s === t.state) return;
-      const before = { state: t.state, doneAt: t.doneAt, ic: p.lastICDate };
-      M.setState(t, s);
-      if (t.kind === 'ic' && s === 'done') p.lastICDate = ymd();
-      // タイマー：オーダー済（依頼済）で予約、確認済・なし・未で取り消す
-      let timerMin = 0;
-      if (s === 'ordered' && t.steps === 3) {
-        timerMin = N.defaultTimer(t);
-        if (timerMin) await N.setTaskTimer(p, t, timerMin);
-        else await N.clearTaskTimer(t);
-      } else if (s === 'done' || s === 'none' || s === 'todo') {
-        await N.clearTaskTimer(t);
-      }
-      await savePatient(p);
-      render();
-      if (M.progress(p)) {
-        await afterChange(p);
-        return;
-      }
-      if (s === 'ordered' && t.steps === 3 && N.canNotify()) {
-        const msg = t.timer ? `${t.label}：${timerMin}分後に通知します` : `${t.label}：${M.stateInfo(t).text}`;
-        ui.toast(msg, () => changeTimer(p, t), t.timer ? '変更' : 'タイマー');
-        return;
-      }
-      ui.toast(`${t.label}：${M.stateInfo(t).text}`, async () => {
-        t.state = before.state;
-        t.doneAt = before.doneAt;
-        p.lastICDate = before.ic;
-        await savePatient(p);
-        render();
-      });
+      await applyTaskState(p, t, s);
       return;
     }
     if (v === 'timer') {
@@ -534,10 +577,18 @@ export const patientActions = {
     const def = p.location === 'followup' ? addDays(ymd(), 3) : '';
     const r = await taskSheet(p, { withDate, defaultDate: def, title: 'タスクを追加' });
     if (!r) return;
-    p.tasks.push(M.newTask({ label: r.label, steps: r.steps, kind: 'free', group: groupFor(p), dueDate: r.dueDate || (p.location === 'followup' ? def : null) }));
-    await remember('tasks', r.label);
+    const t = M.newTask({ label: r.label, steps: r.steps, kind: 'free', group: groupFor(p), dueDate: r.dueDate || (p.location === 'followup' ? def : null) });
+    p.tasks.push(t);
+    await rememberTask(r.label, r.steps);
     await savePatient(p);
     render();
+    ui.toast(`${r.label}を足しました`, async () => { p.tasks = p.tasks.filter((x) => x !== t); await savePatient(p); render(); });
+  },
+
+  // 名前のボタン（救急外来・フォローの小窓）：押したらすぐ追加
+  taskQuick(ds) {
+    const dateEl = $('#sheet-date');
+    ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dueDate: dateEl ? dateEl.value : '' });
   },
 
   taskOk() {
@@ -570,6 +621,55 @@ export const patientActions = {
     await savePatient(p);
     render();
     ui.toast(`${isVisit ? '回診' : '今日の採血'}：${opts.find(([k]) => k === v)[1]}`, async () => { M.dailySet(p, ds.f, cur); await savePatient(p); render(); });
+  },
+
+  // ---- 丸いチェック（0.10.2〜）：1タップで済・次の段階へ（元に戻すあり） ----
+  // 1つに決められないもの（採血 未確認・培養・デバイス・予定超えの抗菌薬・入院の手続きの採血/Xp）は、いつもの選択肢を出す
+  async quickCheck(ds) {
+    const p = P(ds);
+    if (!p) return;
+    const k = ds.k;
+    if (k === 'task') {
+      const t = T(p, ds);
+      if (!t) return;
+      if ((M.isAdmitBlood(t) || M.isAdmitXp(t)) && M.isOpen(t) && p.location === 'inpatient') return patientActions.tapTask(ds);
+      return applyTaskState(p, t, M.quickNext(t));
+    }
+    if (k === 'visit' || k === 'blood') {
+      const cur = M.dailyGet(p)[k];
+      let next = null;
+      if (k === 'visit') next = cur === 'done' ? 'todo' : 'done';
+      else if (cur === 'yes') next = 'done';
+      else if (cur === 'done') next = 'yes';
+      if (!next) return patientActions.tapDaily({ ...ds, f: k });
+      M.dailySet(p, k, next);
+      await savePatient(p);
+      render();
+      const text = k === 'visit' ? `回診：${next === 'done' ? '済' : '未'}` : `今日の採血：${M.BLOOD[next].text}`;
+      ui.toast(text, async () => { M.dailySet(p, k, cur); await savePatient(p); render(); });
+      return;
+    }
+    if (k === 'ic') {
+      const before = p.lastICDate;
+      p.lastICDate = ymd();
+      await savePatient(p);
+      render();
+      ui.toast('家族IC：今日にしました', async () => { p.lastICDate = before; await savePatient(p); render(); });
+      return;
+    }
+    if (k === 'med') {
+      const m = (p.meds || []).find((x) => x.id === ds.mid);
+      if (m && K.medFinal(m) === 'final') {
+        K.endMed(m, ymd());
+        await savePatient(p);
+        render();
+        ui.toast(`${m.name}：今日で終了にしました`, async () => { K.reopenMed(m); await savePatient(p); render(); });
+        return;
+      }
+    }
+    const other = { med: 'tapMed', culture: 'tapCulture', device: 'todoDevice' }[k];
+    const fn = other && actionFor(other);
+    if (fn) await fn(ds);
   },
 
   // ---- 残りTODOのページの家族IC・デバイス ----
@@ -608,11 +708,15 @@ export const patientActions = {
   },
 
   // ---- 入院患者のタスク（何日でも）・採血の日 ----
+  // 名前のボタン（入院患者の小窓）：「今日」ならすぐ追加。「日付を選ぶ」のときは名前を入れるだけ
   taskPreset(ds) {
-    $('#sheet-input').value = ds.v;
-    if (M.taskKind(ds.v) === 'image') {
-      $$('.seg[data-pick="steps"] [data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === '3'));
+    const when = $('.seg[data-pick="when"] .on');
+    if (!when || when.dataset.v === 'today') {
+      ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dates: null, blood: M.isBloodName(ds.v) });
+      return;
     }
+    $('#sheet-input').value = ds.v;
+    setStepsFor(ds.v);
     updateTaskSheet();
   },
   taskOkMulti() {

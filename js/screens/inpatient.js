@@ -4,13 +4,13 @@ import { esc, md, mdw, ymd, dayKey } from '../util.js';
 import { state, findPatient, savePatient, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
-import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, mineChip } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, mineChip, checkBtn } from './common.js';
 import { o2Block } from '../oxygenUI.js';
 import * as ui from '../ui.js';
 import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../clinical.js';
 import { nutritionBlock, memoRow } from '../nutriUI.js';
 import { summaryBlock, summaryButton } from './summary.js';
-import { listTabs, todoView, viewActionsFor } from './todo.js';
+import { listTabs, todoView, viewActionsFor, initialView } from './todo.js';
 
 function rowChips(p) {
   const out = [];
@@ -72,7 +72,7 @@ export const inListScreen = {
           </button>${move}</div>`;
       })
       .join('');
-    const view = all.length && IN_VIEWS.includes(params.view) ? params.view : 'list';
+    const view = all.length ? initialView('inList', params, IN_VIEWS) : 'list';
     const sub = (p) => `入院${M.hospitalDay(p)}日目`;
     const tabs = [['list', '患者'], ['todo', `担当TODO ${M.remainingCount(mine)}`], ['other', `担当外TODO ${M.remainingCount(others)}`]];
     let body;
@@ -188,8 +188,9 @@ function dailyRows(p) {
   const visit = d.visit === 'done' ? chip('済', 'g') : chip('未', 'r');
   const b = M.BLOOD[d.blood] || M.BLOOD.unknown;
   const blood = chip(b.text, b.tone);
-  return `<div class="trow" data-act="tapDaily" data-f="visit" data-pid="${p.id}"><div class="tlabel">回診</div><div class="tstate">${visit}</div></div>
-    <div class="trow" data-act="tapDaily" data-f="blood" data-pid="${p.id}"><div class="tlabel">今日の採血</div><div class="tstate">${blood}</div></div>`;
+  const bloodLook = d.blood === 'done' ? 'on' : d.blood === 'yes' ? 'mid' : d.blood === 'none' ? 'none' : '';
+  return `<div class="trow" data-act="tapDaily" data-f="visit" data-pid="${p.id}">${checkBtn(p, 'visit', '', d.visit === 'done' ? 'on' : '')}<div class="tlabel">回診</div><div class="tstate">${visit}</div></div>
+    <div class="trow" data-act="tapDaily" data-f="blood" data-pid="${p.id}">${checkBtn(p, 'blood', '', bloodLook)}<div class="tlabel">今日の採血</div><div class="tstate">${blood}</div></div>`;
 }
 
 export const inPatientScreen = {

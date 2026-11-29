@@ -627,7 +627,19 @@ async function run() {
   S.applyItems(upd, its2, new Set(its2.map((x) => x.id)), { now: tNow });
   eq('更新では読んだ病棟の流れになる', [upd.wardLog.map((e) => e.ward), upd.ward], [['ICU', '4E'], '4E']);
   ok('2回目は「すでにあります」', S.buildItems(ms[0], upd, {}, tNow).filter((x) => x.sec === 'wards' || x.sec === 'o2').every((x) => x.dup));
-  ok('テンプレート：複数は番号つき、どちらも病棟・酸素', /番号：/.test(S.summaryPrompt({}, { multi: true })) && /【病棟】/.test(S.summaryPrompt({})) && /【酸素】/.test(S.summaryPrompt({})) && !/番号：/.test(S.summaryPrompt({})));
+  // ---- 0.10.2：段階の自動・丸いチェック ----
+  eq('段階を名前から（検査・画像・コンサルトは3、ほかは2）', ['Xp', 'CT', '血液検査', '心電図', '腹部エコー', 'コンサルト（整形）', '尿検査', '喀痰培養の提出', '持参薬確認', '嚥下評価'].map((s) => M.defaultSteps(s)), [3, 3, 3, 3, 3, 3, 3, 2, 2, 2]);
+  eq('前に使った段階を優先', [M.defaultSteps('嚥下評価', { 嚥下評価: 3 }), M.defaultSteps('Xp', { Xp: 2 })], [3, 2]);
+  const q3 = M.newTask({ label: 'CT', steps: 3 });
+  const q2 = M.newTask({ label: '持参薬確認', steps: 2 });
+  const qSeq = [M.quickNext(q3)];
+  M.setState(q3, 'ordered'); qSeq.push(M.quickNext(q3));
+  M.setState(q3, 'done'); qSeq.push(M.quickNext(q3));
+  qSeq.push(M.quickNext(q2));
+  M.setState(q2, 'done'); qSeq.push(M.quickNext(q2));
+  M.setState(q2, 'none'); qSeq.push(M.quickNext(q2));
+  eq('丸のチェック：未→次、済→1つ戻す、なし→未', qSeq, ['ordered', 'done', 'ordered', 'done', 'todo', 'todo']);
+  ok('テンプレート：複数は番号つき、どちらも病棟・酸素',/番号：/.test(S.summaryPrompt({}, { multi: true })) && /【病棟】/.test(S.summaryPrompt({})) && /【酸素】/.test(S.summaryPrompt({})) && !/番号：/.test(S.summaryPrompt({})));
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

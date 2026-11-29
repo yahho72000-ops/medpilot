@@ -6,7 +6,7 @@ import * as K from './meds.js';
 import * as ui from './ui.js';
 import { go, render } from './router.js';
 import { afterChange, snoozeSheet } from './actions.js';
-import { chip } from './screens/common.js';
+import { chip, checkBtn } from './screens/common.js';
 
 const P = (ds) => findPatient(ds.pid);
 const MED = (p, ds) => p && (p.meds || []).find((m) => m.id === ds.mid);
@@ -63,10 +63,10 @@ export function clinicalTodayRows(p) {
   const rows = [];
   for (const c of t.cultures) {
     const s = K.cultureStatus(c);
-    rows.push(`<div class="trow" data-act="tapCulture" data-pid="${p.id}" data-cid="${c.id}"><div class="tlabel">${esc(K.cultureTitle(c))} 確認<span class="muted small">　${md(c.submitted)} 提出</span></div><div class="tstate">${chip(s.text, 'r')}</div></div>`);
+    rows.push(`<div class="trow" data-act="tapCulture" data-pid="${p.id}" data-cid="${c.id}">${checkBtn(p, 'culture', `data-cid="${c.id}"`)}<div class="tlabel">${esc(K.cultureTitle(c))} 確認<span class="muted small">　${md(c.submitted)} 提出</span></div><div class="tstate">${chip(s.text, 'r')}</div></div>`);
   }
   for (const m of t.meds) {
-    rows.push(`<div class="trow" data-act="tapMed" data-pid="${p.id}" data-mid="${m.id}"><div class="tlabel">${dot(m.cat)}${esc(K.medFinalLabel(m))}</div><div class="tstate">${chip(K.medFinal(m) === 'final' ? '最終日' : '予定超え', 'r')}</div></div>`);
+    rows.push(`<div class="trow" data-act="tapMed" data-pid="${p.id}" data-mid="${m.id}">${checkBtn(p, 'med', `data-mid="${m.id}"`)}<div class="tlabel">${dot(m.cat)}${esc(K.medFinalLabel(m))}</div><div class="tstate">${chip(K.medFinal(m) === 'final' ? '最終日' : '予定超え', 'r')}</div></div>`);
   }
   return rows.join('');
 }

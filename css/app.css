@@ -402,3 +402,13 @@ body.private #privacy { display: flex; }
 .mine-ck.on .box { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-tx); }
 .mine-pick { margin-top: 6px; }
 .mine-list { max-height: 55vh; overflow-y: auto; }
+/* 丸いチェック・残りTODO の「＋」（0.10.2） */
+.tck { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 2px solid var(--sub); background: transparent; color: #fff; font-size: 17px; font-weight: 800; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.tck.mid { border-color: var(--a-tx); }
+.tck.mid::after { content: ''; width: 12px; height: 12px; border-radius: 50%; background: var(--a-tx); }
+.tck.on { background: #34c759; border-color: #34c759; }
+.tck.none { opacity: .35; }
+.trow > .tlabel { flex: 1; min-width: 0; }
+.todo-top { display: flex; align-items: center; gap: 8px; }
+.todo-top .todo-head { flex: 1; min-width: 0; }
+.todo-add { flex: 0 0 auto; min-width: 44px; min-height: 36px; font-size: 1.2rem; font-weight: 700; }

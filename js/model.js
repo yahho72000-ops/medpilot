@@ -392,6 +392,21 @@ export function addDatedTasks(p, { label, steps = 2, kind = 'free', group = 'inp
 }
 export const taskKind = (label) => (/^(Xp|X線|レントゲン|CT|MRI|エコー)/i.test(String(label).normalize('NFKC').trim()) ? 'image' : 'free');
 
+// 段階を名前から自動で決める（0.10.2〜）：前にその名前で使った段階、なければ検査・画像・コンサルトは3段階
+export function defaultSteps(label, remembered = {}) {
+  const name = String(label || '').normalize('NFKC').trim();
+  if (remembered[name] === 2 || remembered[name] === 3) return remembered[name];
+  if (/提出|説明|IC|返書|確認$/.test(name)) return 2;
+  return /(Xp|XP|X線|レントゲン|CT|MRI|エコー|心電図|ECG|採血|血液検査|コンサル)|検査$/i.test(name) ? 3 : 2;
+}
+
+// 丸いチェックを押したときの次の状態：未 → 次の段階、済 → 1つ戻す、なし → 未
+export function quickNext(t) {
+  if (t.state === 'done') return t.steps === 3 ? 'ordered' : 'todo';
+  if (t.state === 'none') return 'todo';
+  return nextState(t);
+}
+
 // 1枚目の「予定」：同じ名前の予定をまとめて1行に（採血の予定日も1行）
 export function planGroups(p, keep = () => true, key = dayKey()) {
   const groups = new Map();

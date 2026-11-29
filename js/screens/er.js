@@ -12,7 +12,7 @@ import { wardRoomFields, mineSeg, readMine } from '../actions.js';
 import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../clinical.js';
 import { nutritionBlock, memoRow } from '../nutriUI.js';
 import { summaryBlock, summaryButton, applyDraftToNew, draftProfile, draftWard } from './summary.js';
-import { listTabs, todoView, viewActions } from './todo.js';
+import { listTabs, todoView, viewActions, initialView } from './todo.js';
 
 // ---- 一覧 ----
 export const erListScreen = {
@@ -30,7 +30,7 @@ export const erListScreen = {
         </button>`;
       })
       .join('');
-    const todo = params.view === 'todo' && list.length;
+    const todo = list.length > 0 && initialView('erList', params, ['list', 'todo']) === 'todo';
     return `${header(`救急外来　${list.length}人`, 'メニュー')}
       ${list.length ? listTabs(params.view, [['list', '患者'], ['todo', `残りTODO ${M.remainingCount(list)}`]]) : ''}
       <div class="ppage">

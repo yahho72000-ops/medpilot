@@ -120,13 +120,21 @@ function bars(t) {
 
 const clock = (ms) => { const d = new Date(ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
+// 行の左の丸いチェック（0.10.2〜）。押すと1タップで済・次の段階へ（quickCheck）
+// look：'' 未／'mid' 待ち（オーダー済など）／'on' 済／'none' なし
+export function checkBtn(p, k, attrs = '', look = '') {
+  return `<button class="tck ${look}" data-act="quickCheck" data-k="${k}" data-pid="${p.id}" ${attrs} aria-label="${look === 'on' ? '済（押すと戻す）' : 'チェック'}">${look === 'on' ? '✓' : ''}</button>`;
+}
+export const taskLook = (t) => (t.state === 'done' ? 'on' : t.state === 'none' ? 'none' : t.state === 'todo' ? '' : 'mid');
+
 export function taskRow(p, t, { readonly = false } = {}) {
   const s = M.stateInfo(t);
   const timer = !readonly && t.timer && t.timer.at > Date.now() && M.isOpen(t) ? `<span class="timer small">　通知 ${clock(t.timer.at)}</span>` : '';
   const extra = (t.kind === 'free' ? '<span class="muted small">　自分で追加</span>' : '') + timer;
   const due = t.dueDate ? `<span class="muted small">　${mdw(t.dueDate)}</span>` : '';
   const attrs = readonly ? '' : `data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}"`;
-  return `<div class="trow" ${attrs}><div class="tlabel">${esc(t.label)}${due}${extra}</div><div class="tstate">${chip(s.text, s.tone)}${bars(t)}</div></div>`;
+  const ck = readonly ? '' : checkBtn(p, 'task', `data-tid="${t.id}"`, taskLook(t));
+  return `<div class="trow" ${attrs}>${ck}<div class="tlabel">${esc(t.label)}${due}${extra}</div><div class="tstate">${chip(s.text, s.tone)}${bars(t)}</div></div>`;
 }
 
 export function taskChip(t) {
