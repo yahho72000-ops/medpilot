@@ -761,10 +761,37 @@ async function run() {
     pl.tasks.find((t) => t.label === '退院処方').state = 'done';
     eq('外す：退院・転院・死亡だけ（転科はリストがないので要らない）', ['discharge', 'transfer', 'death', 'transfer_dept'].map((type) => M.canLeaveList({ location: 'inpatient', ending: { type } })), [true, true, true, false]);
     const lp = M.leavePlan(pl);
-    eq('外す：移すもの・なしにするもの・期限（7日後）', [lp.move.map((t) => t.label), lp.drop.map((t) => t.label), lp.due], [['CT', '退院サマリー', '紹介元への返書', '次回外来の予約'], ['Xp'], addDays(T0, 7)]);
+    eq('外す：移すもの・なしにするもの・期限（7日後）', [lp.move.map((t) => t.label), lp.drop.map((t) => t.label), lp.due], [['退院サマリー', '紹介元への返書', '次回外来の予約', 'CT'], ['Xp'], addDays(T0, 7)]);
     M.leaveInpatientList(pl);
     eq('外す：帰宅後フォローへ・期限が入る・この先の予定はなし・薬はその日で終了', [pl.location, pl.homeDate, pl.tasks.filter((t) => t.group === 'followup' && M.isOpen(t)).map((t) => [t.label, t.dueDate === addDays(T0, 7)]), pl.tasks.find((t) => t.label === 'Xp').state, pl.meds[0].end], ['followup', T0, [['CT', true], ['退院サマリー', true], ['紹介元への返書', true], ['次回外来の予約', true]], 'none', T0]);
     eq('外す：フォローが全部済めば過去の一覧へ', (() => { for (const t of pl.tasks) if (M.isOpen(t)) t.state = 'done'; return M.progress(pl); })(), 'askPast');
+  });
+  // ---- 0.13.0：今日の進み具合（円形グラフ・色の帯） ----
+  withNoon(() => {
+    const K0 = dayKey();
+    const g = M.newPatient({ code: 'G1', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
+    eq('進み具合：何もしていない日（回診・採血 未確認＝未実施）', [M.todayProgress(g), M.statusOf(g)], [{ done: 0, over: 0, todo: 2, wait: 0, left: 2, total: 2 }, 'b']);
+    M.dailySet(g, 'visit', 'done');
+    M.dailySet(g, 'blood', 'yes');
+    M.addPlanItems(g, [{ label: 'CT', steps: 3, dates: null }, { label: 'Xp', steps: 3, dates: null }], K0);
+    const ct = g.tasks.find((t) => t.label === 'CT');
+    M.setState(ct, 'ordered');
+    const xp = g.tasks.find((t) => t.label === 'Xp');
+    M.setState(xp, 'done');
+    eq('進み具合：済・結果待ち（オーダー済と採血 確認未）・未実施', M.todayProgress(g), { done: 2, over: 0, todo: 0, wait: 2, left: 1, total: 4 });
+    eq('色の帯：やることがなく結果待ちだけなら黄', M.statusOf(g), 'a');
+    M.addPlanItems(g, [{ label: '持参薬', steps: 2, dates: null }], K0);
+    eq('色の帯：やることがあれば青（結果待ちより先）', M.statusOf(g), 'b');
+    g.tasks.find((t) => t.label === '持参薬').dueDate = addDays(ymd(), -1);
+    eq('色の帯：期限切れがあれば赤', [M.statusOf(g), M.todayProgress(g).over], ['r', 1]);
+    for (const t of g.tasks) if (M.isOpen(t)) M.setState(t, 'done');
+    M.dailySet(g, 'blood', 'done');
+    eq('色の帯：今日の分が全部済めば緑', [M.statusOf(g), M.todayProgress(g).left], ['ok', 0]);
+    const g2 = M.newPatient({ code: 'G2', location: 'inpatient', ward: '4E', admitDate: ymd(), mine: false }, M.DEFAULT_TEMPLATES);
+    M.dailySet(g2, 'blood', 'none');
+    eq('色の帯：何もなければ灰（担当外は回診を数えない）', M.statusOf(g2), 'none');
+    eq('円形グラフ：何人分かを足す', M.progressSum([g, g2]).total, M.todayProgress(g).total);
+    eq('印の色：未は青・済は緑（期限切れだけ赤）', [M.stateInfo({ state: 'todo', steps: 2 }).tone, M.stateInfo({ state: 'done', steps: 2 }).tone, M.BLOOD.unknown.tone], ['b', 'ok', 'b']);
   });
   eq('Face ID：本人確認（UV）した答えだけ通す', [verifiedFlags(pkAd.buffer), verifiedFlags(pkAd2.buffer), verifiedFlags(new ArrayBuffer(10))], [true, false, false]);
 

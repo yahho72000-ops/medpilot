@@ -1,4 +1,4 @@
-// 帰宅後フォロー・過去の一覧
+// フォロー・過去の一覧
 
 import { esc, md, mdw, norm, $$ } from '../util.js';
 import { state, findPatient } from '../store.js';
@@ -18,7 +18,7 @@ function cultureDueChip(c) {
   const today = M.today();
   if (!c.due) return '';
   if (c.due < today) return chip(`期限切れ ${md(c.due)}`, 'r', 'bold');
-  if (c.due === today) return chip('期限 今日', 'r', 'bold');
+  if (c.due === today) return chip('期限 今日', 'b', 'bold');
   return chip(`期限 ${mdw(c.due)}`, 'a');
 }
 
@@ -27,7 +27,7 @@ function dueChip(t) {
   const today = M.today();
   if (!t.dueDate) return '';
   if (t.dueDate < today) return chip(`期限切れ ${md(t.dueDate)}`, 'r', 'bold');
-  if (t.dueDate === today) return chip('期限 今日', 'r', 'bold');
+  if (t.dueDate === today) return chip('期限 今日', 'b', 'bold');
   return chip(`期限 ${mdw(t.dueDate)}`, 'a');
 }
 
@@ -61,8 +61,8 @@ export const followupScreen = {
         </div>`;
       })
       .join('');
-    return `${header(`帰宅後フォロー　${list.length}人`, 'メニュー')}
-      ${cards || emptyState('帰宅後フォローの患者はいません')}
+    return `${header(`フォロー　${list.length}人`, 'メニュー')}
+      ${cards || emptyState('フォローの患者はいません')}
       <div class="muted small">タップすると、状態・期限・名前を選んで変えられます</div>
       <button class="btn2" data-act="idLookup">識別番号から ID を調べる</button>`;
   },

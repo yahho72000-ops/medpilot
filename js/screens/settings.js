@@ -16,18 +16,45 @@ import * as F from '../nutrition.js';
 import { backupDays } from '../backup.js';
 import { TASK_NAME_NOTE } from '../actions.js';
 
-export const APP_VERSION = '0.12.1';
+export const APP_VERSION = '0.13.0';
 
-const seg = (act, cur, opts) =>
-  `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
+const seg = (act, cur, opts, key = '') =>
+  `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}"${key ? ` data-k="${key}"` : ''}>${l}</button>`).join('')}</div>`;
 
+// デザインの見本（小さな画面）。見本の色はテーマに関係なく、そのデザインの黒の色
+const PREVIEW = {
+  crimson: { bg: '#0B0B0D', card: '#1C1D21', tab: '#30262B', acc: '#EF535D', tx: '#F1F5F9' },
+  navy: { bg: '#0B111B', card: '#172334', tab: '#24364C', acc: '#60A5FA', tx: '#F1F5F9' },
+  classic: { bg: '#0f0f10', card: '#1c1c1e', tab: '#1c1c1e', acc: '#e5484d', tx: '#f2f2f2' },
+};
+function designPreviews(cur) {
+  const now = DESIGNS[cur] ? cur : 'crimson';
+  return `<div class="dprevs">${Object.entries(PREVIEW).map(([k, c]) => `<button class="dprev ${k === now ? 'on' : ''}" data-act="setDesign" data-v="${k}" style="--pbg:${c.bg};--pcard:${c.card};--ptab:${c.tab};--pacc:${c.acc};--ptx:${c.tx}">
+      <span class="dprev-scr"><span class="dprev-logo">MedPilot${k === 'classic' ? '' : '<i></i>'}</span>${k === 'classic' ? '' : '<span class="dprev-dash"><span></span><span class="dprev-ring"></span></span>'}<span class="dprev-tabs"><i></i><i></i><i></i></span><span class="dprev-card"></span><span class="dprev-card"></span></span>
+      <span class="dprev-name">${k === 'classic' ? 'クラシック' : esc(DESIGNS[k])}</span>
+    </button>`).join('')}</div>`;
+}
+
+// 見た目（0.13.0〜）：デザイン（Crimson Black／Clinical Navy／クラシック）× 背景（黒・白・自動）
+export const DESIGNS = { crimson: 'Crimson Black', navy: 'Clinical Navy', classic: 'クラシック（前の見た目）' };
+const BAR_COLOR = {
+  crimson: { dark: '#0B0B0D', light: '#F4F4F6' },
+  navy: { dark: '#0B111B', light: '#F2F5F9' },
+  classic: { dark: '#0f0f10', light: '#f5f5f7' },
+};
 export function applyLook() {
   const s = state.meta.settings;
-  document.documentElement.dataset.theme = s.theme || 'dark';
-  document.documentElement.dataset.font = s.font || 'm';
+  const html = document.documentElement;
+  const design = DESIGNS[s.design] ? s.design : 'crimson';
+  html.dataset.theme = s.theme || 'dark';
+  html.dataset.font = s.font || 'm';
+  html.dataset.design = design;
+  html.classList.toggle('neo', design !== 'classic');
+  html.classList.toggle('mono-menu', s.menuColor === 'mono');
+  html.classList.toggle('no-sbar', s.statusBar === false);
   const dark = s.theme === 'dark' || (s.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#0f0f10' : '#f5f5f7');
+  if (meta) meta.setAttribute('content', BAR_COLOR[design][dark ? 'dark' : 'light']);
 }
 
 export const settingsScreen = {
@@ -37,8 +64,16 @@ export const settingsScreen = {
     return `${header('設定', 'メニュー')}
       ${sec('表示')}
       <div class="card stack">
+        <div class="lbl">デザイン</div>${designPreviews(s.design)}
         <div class="lbl">背景</div>${seg('setTheme', s.theme, [['dark', '黒'], ['light', '白'], ['auto', '自動']])}
         <div class="lbl">文字の大きさ</div>${seg('setFont', s.font, [['s', '小'], ['m', '中'], ['l', '大']])}
+        ${s.design === 'classic' ? '<div class="muted small">下の細かい設定は、Crimson Black と Clinical Navy のときに使えます。</div>' : `
+        <div class="lbl">患者カード（入院患者の一覧）</div>${seg('setLook', s.cardStyle || 'std', [['std', '標準'], ['compact', 'コンパクト'], ['detail', '詳細']], 'cardStyle')}
+        <div class="muted tiny">${esc({ std: '標準：ベッド・あだ名・年代・病名・CODE と、残りの印', compact: 'コンパクト：2行。たくさんの人を一度に見る', detail: '詳細：標準に、今日の TODO の進み具合のバーと結果待ち・回診を足す' }[s.cardStyle || 'std'])}</div>
+        <div class="lbl">ホームのメニュー</div>${seg('setLook', s.menuColor || 'color', [['color', 'カラー（色分け）'], ['mono', 'モノクロ（テーマの色）']], 'menuColor')}
+        <div class="lbl">ホームの円形グラフ（今日の TODO）</div>${seg('setLook', s.ring === false ? 'off' : 'on', [['on', '出す'], ['off', '出さない']], 'ring')}
+        <div class="lbl">患者カードの左の色の帯</div>${seg('setLook', s.statusBar === false ? 'off' : 'on', [['on', '出す'], ['off', '出さない']], 'statusBar')}
+        <div class="muted tiny">色の帯：赤＝期限切れ・警告 ／ 青＝やることあり ／ 黄＝結果待ちだけ ／ 緑＝今日の分が完了 ／ 灰＝なし</div>`}
       </div>
       ${sec('セキュリティ')}
       <div class="card kvlist">
@@ -88,6 +123,19 @@ export const settingsScreen = {
   actions: {
     async setTheme(ds) { state.meta.settings.theme = ds.v; await saveMeta('settings'); applyLook(); render(); },
     async setFont(ds) { state.meta.settings.font = ds.v; await saveMeta('settings'); applyLook(); render(); },
+    async setDesign(ds) { if (!DESIGNS[ds.v]) return; state.meta.settings.design = ds.v; await saveMeta('settings'); applyLook(); render(); },
+    // 患者カード・メニューの色・円形グラフ・色の帯（data-k が設定の名前）
+    async setLook(ds) {
+      const s = state.meta.settings;
+      if (ds.k === 'cardStyle') s.cardStyle = ds.v;
+      else if (ds.k === 'menuColor') s.menuColor = ds.v;
+      else if (ds.k === 'ring') s.ring = ds.v === 'on';
+      else if (ds.k === 'statusBar') s.statusBar = ds.v === 'on';
+      else return;
+      await saveMeta('settings');
+      applyLook();
+      render();
+    },
     changePin() { go('setup', { step: 'oldpin', mode: 'change' }); },
     // ---- Face ID で開く（0.12.0〜） ----
     async faceIdSetting() {

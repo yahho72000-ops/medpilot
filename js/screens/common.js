@@ -51,7 +51,7 @@ export function missingChip(p, clickable = false) {
   if (!M.missingInfo(p)) return '';
   return clickable
     ? `<button class="chip r bold" data-act="editPatient" data-pid="${p.id}">未入力</button>`
-    : chip('未入力', 'r', 'bold');
+    : chip('未入力', 'a', 'bold');
 }
 
 // 患者ページの切り替え（TODO｜詳細）。左右スワイプでも切り替わる
@@ -185,3 +185,6 @@ export const sec = (title, right = '') => `<div class="sec"><span>${esc(title)}<
 export function emptyState(text) {
   return `<div class="empty">${esc(text)}</div>`;
 }
+
+// 新しい見た目（Crimson Black・Clinical Navy）か。クラシック（前の見た目）なら false（0.13.0〜）
+export const isNeo = () => ((state.meta && state.meta.settings) || {}).design !== 'classic';

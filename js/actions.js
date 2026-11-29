@@ -87,14 +87,14 @@ export async function afterChange(p) {
   }
   if (r === 'toFollowup') {
     const n = M.followupCount(p);
-    const v = await ui.choose('帰宅の準備が終わりました', `終わっていないタスクや結果待ちの培養（${n}件）を帰宅後フォローに移しますか？`, [
-      { v: 'go', label: '帰宅後フォローに移す', tone: 'btn' },
+    const v = await ui.choose('帰宅の準備が終わりました', `終わっていないタスクや結果待ちの培養（${n}件）をフォローに移しますか？`, [
+      { v: 'go', label: 'フォローに移す', tone: 'btn' },
       { v: 'later', label: 'まだ', tone: 'btn2' },
     ]);
     if (v !== 'go') return false;
     M.moveToFollowup(p);
     await savePatient(p);
-    ui.toast('帰宅後フォローに移しました（期限は3日後。変えられます）');
+    ui.toast('フォローに移しました（期限は3日後。変えられます）');
     go('followup', {}, { replace: true });
     return true;
   }
@@ -518,7 +518,7 @@ async function changeTimer(p, t) {
 // 終わり方を選ぶ前に、ID が入っていなければ聞く。false なら中止
 async function askIdIfMissing(p) {
   if (p.encId) return true;
-  const v = await ui.choose('ID が入っていません', '帰宅後フォローや過去の一覧でカルテから探すときに ID が必要です。今入れますか？', [
+  const v = await ui.choose('ID が入っていません', 'フォローや過去の一覧でカルテから探すときに ID が必要です。今入れますか？', [
     { v: 'now', label: '今入れる', tone: 'btn' },
     { v: 'later', label: 'あとで（このまま進む）', tone: 'btn2' },
   ]);
@@ -1301,7 +1301,7 @@ export const patientActions = {
     await afterChange(p);
   },
 
-  // 退院・転院・死亡：リストが途中でも入院患者の一覧から外す（0.12.1〜）。済んでいないものは帰宅後フォローへ
+  // 退院・転院・死亡：リストが途中でも入院患者の一覧から外す（0.12.1〜）。済んでいないものはフォローへ
   async leaveList(ds) {
     const p = P(ds);
     if (!p || !M.canLeaveList(p)) return;
@@ -1314,16 +1314,16 @@ export const patientActions = {
     const names = plan.move.map((t) => t.label);
     const what = `${names.slice(0, 4).join('・')}${names.length > 4 ? ` ほか${names.length - 4}件` : ''}${plan.cultures ? `${names.length ? '・' : ''}結果待ちの培養 ${plan.cultures}件` : ''}`;
     const v = await ui.choose('入院患者の一覧から外しますか？', `<div class="stack small">
-        <div>まだ済んでいないもの（${esc(what)}）は「帰宅後フォロー」に移します。期限は${esc(label)}の日から${M.LEAVE_DUE_DAYS}日後（${esc(mdw(plan.due))}）で、その朝のまとめ通知に出ます。</div>
+        <div>まだ済んでいないもの（${esc(what)}）は「フォロー」に移します。期限は${esc(label)}の日から${M.LEAVE_DUE_DAYS}日後（${esc(mdw(plan.due))}）で、その朝のまとめ通知に出ます。</div>
         ${plan.drop.length ? `<div>この先の予定（${esc(plan.drop.map((t) => `${t.label} ${md(t.dueDate)}`).slice(0, 3).join('・'))}${plan.drop.length > 3 ? ' など' : ''}）は「なし」にします。</div>` : ''}
-      </div>`, [{ v: 'go', label: '外す（帰宅後フォローへ）', tone: 'btn' }]);
+      </div>`, [{ v: 'go', label: '外す（フォローへ）', tone: 'btn' }]);
     if (v !== 'go') return;
     const snap = JSON.parse(JSON.stringify(p));
     for (const t of plan.drop) await N.clearTaskTimer(t);
     M.leaveInpatientList(p);
     await savePatient(p);
     backTo('inList');
-    ui.toast(`入院患者の一覧から外しました（${M.followupCount(p)}件を帰宅後フォローへ）`, async () => {
+    ui.toast(`入院患者の一覧から外しました（${M.followupCount(p)}件をフォローへ）`, async () => {
       for (const k of Object.keys(p)) delete p[k];
       Object.assign(p, snap);
       await savePatient(p);
@@ -1347,11 +1347,11 @@ export const patientActions = {
       await askPast(p, '帰宅しました');
       return;
     }
-    const v = await ui.choose('帰宅の処理を終える', `終わっていないタスクや結果待ちの培養（${n}件）を帰宅後フォローに移します。`, [{ v: 'go', label: '帰宅後フォローに移す', tone: 'btn' }]);
+    const v = await ui.choose('帰宅の処理を終える', `終わっていないタスクや結果待ちの培養（${n}件）をフォローに移します。`, [{ v: 'go', label: 'フォローに移す', tone: 'btn' }]);
     if (v !== 'go') return;
     M.moveToFollowup(p);
     await savePatient(p);
-    ui.toast('帰宅後フォローに移しました（期限は3日後。変えられます）');
+    ui.toast('フォローに移しました（期限は3日後。変えられます）');
     go('followup', {}, { replace: true });
   },
 

@@ -7,6 +7,8 @@ import { hashPin, verifyPin, createIdKeys } from '../crypto.js';
 import * as ui from '../ui.js';
 import { scheduleMorning, flush, cancelEverything } from '../notify.js';
 import { passkeySupported, checkPasskey } from '../passkey.js';
+import { isNeo } from './common.js';
+import { logo } from '../icons.js';
 
 const PIN_LEN = 6;
 let buf = '';
@@ -28,7 +30,8 @@ function dots() {
 }
 
 function pinPage(title, sub, extra = '') {
-  return `<div class="pinpage"><div class="brand big-brand">MedPilot</div>${extra}<div class="pin-title">${esc(title)}</div>${sub ? `<div class="muted small center">${esc(sub)}</div>` : ''}${dots()}<div class="err center">${esc(msg)}</div>${keypad()}</div>`;
+  const brand = isNeo() ? logo({ big: true }) : '<div class="brand big-brand">MedPilot</div>';
+  return `<div class="pinpage">${brand}${extra}<div class="pin-title">${esc(title)}</div>${sub ? `<div class="muted small center">${esc(sub)}</div>` : ''}${dots()}<div class="err center">${esc(msg)}</div>${keypad()}</div>`;
 }
 
 // ---- Face ID で開く（0.12.0〜） ----

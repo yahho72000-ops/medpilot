@@ -81,7 +81,7 @@ export const erPatientScreen = {
     const listTasks = listGroup ? p.tasks.filter((t) => t.group === listGroup) : [];
     const endingBox = p.ending
       ? `<div class="card ending"><div class="row-between"><div><span class="tag">${esc(M.endingLabel(p))}</span><span class="muted small">　${md(p.ending.at)}</span></div><button class="mini" data-act="cancelEnding" data-pid="${p.id}">取り消す</button></div>
-          ${p.ending.type === 'home' ? `<button class="btn2" data-act="homeDone" data-pid="${p.id}">帰宅の処理を終える（残りは帰宅後フォローへ）</button>` : ''}
+          ${p.ending.type === 'home' ? `<button class="btn2" data-act="homeDone" data-pid="${p.id}">帰宅の処理を終える（残りはフォローへ）</button>` : ''}
           ${p.ending.type === 'admit_other' ? '<div class="muted small">結果確認が終わったら、過去の一覧に移せます。</div>' : ''}</div>`
       : '';
     const endingButtons = p.ending

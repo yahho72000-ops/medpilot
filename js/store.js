@@ -32,7 +32,8 @@ export const DEFAULT_NOTIFY = {
   timers: { lab: 60, image: 30, ecg: 0, consult: 60, free: 0 },
   again: 30,
 };
-const DEFAULT_SETTINGS = { theme: 'dark', font: 'm', inpatientSort: 'days', demo: false, graphItems: ['WBC', 'CRP'] };
+// design：見た目（0.13.0〜。crimson＝Crimson Black・navy＝Clinical Navy・classic＝前の見た目）。cardStyle：std・compact・detail
+const DEFAULT_SETTINGS = { theme: 'dark', font: 'm', design: 'crimson', cardStyle: 'std', menuColor: 'color', ring: true, statusBar: true, inpatientSort: 'days', demo: false, graphItems: ['WBC', 'CRP'] };
 const META_KEYS = ['security', 'settings', 'templates', 'labItems', 'history', 'idKeys', 'favMeds', 'notifyQueue', 'notifyState', 'favFeeds', 'diet', 'backupInfo', 'taskSets'];
 
 const clone = (x) => JSON.parse(JSON.stringify(x));

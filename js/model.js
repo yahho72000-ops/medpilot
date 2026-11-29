@@ -156,10 +156,10 @@ export function transfersOn(p, day) {
 
 // 今日の採血（4つの状態）
 export const BLOOD = {
-  unknown: { text: '未確認', short: '採血 未確認', tone: 'r' },
+  unknown: { text: '未確認', short: '採血 未確認', tone: 'b' },
   none: { text: 'なし', short: '採血 なし', tone: 'g' },
   yes: { text: 'あり（確認未）', short: '採血 確認未', tone: 'a' },
-  done: { text: 'あり（確認済）', short: '採血 確認済', tone: 'g' },
+  done: { text: 'あり（確認済）', short: '採血 確認済', tone: 'ok' },
 };
 export const bloodOpen = (v) => v === 'unknown' || v === 'yes';
 export const DEVICE_WARN_DAYS = 14;
@@ -228,10 +228,10 @@ export function stateInfo(t) {
   const consult = t.kind === 'consult';
   switch (t.state) {
     case 'none': return { text: 'なし', tone: 'g' };
-    case 'done': return { text: t.steps === 3 ? '確認済' : '済', tone: 'g' };
+    case 'done': return { text: t.steps === 3 ? '確認済' : '済', tone: 'ok' };
     case 'ordered':
     case 'resulted': return { text: consult ? '返事待ち' : '結果待ち', tone: 'a' };
-    default: return { text: '未', tone: 'r' };
+    default: return { text: '未', tone: 'b' };
   }
 }
 
@@ -542,10 +542,10 @@ export function remainTone(p) {
   const open = openTasks(p);
   if (p.location === 'inpatient') {
     const d = dailyGet(p);
-    if ((d.visit === 'todo' && isMine(p)) || d.blood === 'unknown') return 'r';
+    if ((d.visit === 'todo' && isMine(p)) || d.blood === 'unknown') return 'b';
   }
-  if (open.some((t) => t.state === 'todo')) return 'r';
-  if (p.location !== 'past' && clinicalCount(p)) return 'r';
+  if (open.some((t) => t.state === 'todo')) return 'b';
+  if (p.location !== 'past' && clinicalCount(p)) return 'b';
   return openCount(p) ? 'a' : 'g';
 }
 
@@ -583,7 +583,7 @@ export function remainingItems(p, key = dayKey()) {
   if (p.location === 'inpatient') {
     const d = dailyGet(p, key);
     // 担当外の人は毎日は見ないので、回診は出さない（患者ページでは押せる）
-    if (d.visit === 'todo' && isMine(p)) out.push({ type: 'daily', f: 'visit', label: '回診', state: '未', tone: 'r' });
+    if (d.visit === 'todo' && isMine(p)) out.push({ type: 'daily', f: 'visit', label: '回診', state: '未', tone: 'b' });
     if (bloodOpen(d.blood)) out.push({ type: 'daily', f: 'blood', label: '今日の採血', state: BLOOD[d.blood].text, tone: BLOOD[d.blood].tone });
   }
   const rank = (t) => (t.group === 'admit' ? 0 : GROUP_TITLES[t.group] ? 1 : 2);
@@ -591,11 +591,11 @@ export function remainingItems(p, key = dayKey()) {
   for (const t of tasks) {
     const sub = t.group === 'admit' ? '入院の手続き' : GROUP_TITLES[t.group] || '';
     const late = t.dueDate && t.dueDate < today();
-    out.push({ type: 'task', id: t.id, label: t.label, sub, state: late ? '期限切れ' : '未', tone: 'r' });
+    out.push({ type: 'task', id: t.id, label: t.label, sub, state: late ? '期限切れ' : '未', tone: late ? 'r' : 'b' });
   }
   const c = todayClinical(p);
-  for (const x of c.cultures) out.push({ type: 'culture', id: x.id, label: `${cultureTitle(x)} 確認`, state: '確認', tone: 'r' });
-  for (const m of c.meds) out.push({ type: 'med', id: m.id, label: medFinalLabel(m), state: '確認', tone: 'r' });
+  for (const x of c.cultures) out.push({ type: 'culture', id: x.id, label: `${cultureTitle(x)} 確認`, state: x.due < today() ? '確認日超え' : '確認', tone: x.due < today() ? 'r' : 'b' });
+  for (const m of c.meds) out.push({ type: 'med', id: m.id, label: medFinalLabel(m), state: '確認', tone: medFinal(m) === 'over' ? 'r' : 'b' });
   if (icWarn(p)) out.push({ type: 'ic', label: '家族IC', state: `${icDays(p)}日前`, tone: 'r' });
   if (p.location === 'inpatient') for (const dv of activeDevices(p).filter(deviceWarn)) out.push({ type: 'device', id: dv.id, label: dv.type, state: `留置${deviceDay(dv)}日目`, tone: 'r' });
   return out;
@@ -641,13 +641,13 @@ export function tomorrowItems(p, key = dayKey()) {
     if (!isOpen(t) || t.dueDate !== t1 || isDueNow(t)) continue;
     const sub = t.group === 'admit' ? '入院の手続き' : GROUP_TITLES[t.group] || '';
     const ordered = t.state === 'ordered' || t.state === 'resulted';
-    out.push({ type: 'task', id: t.id, label: t.label, sub, state: ordered ? 'オーダー済' : '未', tone: ordered ? 'a' : 'r' });
+    out.push({ type: 'task', id: t.id, label: t.label, sub, state: ordered ? 'オーダー済' : '未', tone: ordered ? 'a' : 'b' });
   }
   for (const c of p.cultures || []) {
-    if (cultureOpen(c) && c.due === t1 && !cultureDue(c)) out.push({ type: 'culture', id: c.id, label: `${cultureTitle(c)} 確認`, state: '確認', tone: 'r' });
+    if (cultureOpen(c) && c.due === t1 && !cultureDue(c)) out.push({ type: 'culture', id: c.id, label: `${cultureTitle(c)} 確認`, state: '確認', tone: 'b' });
   }
   for (const m of p.meds || []) {
-    if (medFinal(m, t1) === 'final' && !medFinal(m)) out.push({ type: 'med', id: m.id, label: `${m.name} 最終日`, state: `${m.planDays}/${m.planDays}日目`, tone: 'r' });
+    if (medFinal(m, t1) === 'final' && !medFinal(m)) out.push({ type: 'med', id: m.id, label: `${m.name} 最終日`, state: `${m.planDays}/${m.planDays}日目`, tone: 'b' });
   }
   if (icWarnOn(p, t1) && !icWarn(p)) out.push({ type: 'ic', label: '家族IC', state: `前回から${icDays(p, t1)}日`, tone: 'r' });
   if (p.location === 'inpatient') {
@@ -658,6 +658,48 @@ export function tomorrowItems(p, key = dayKey()) {
   return out;
 }
 export const tomorrowCount = (patients, key = dayKey()) => patients.reduce((n, p) => n + tomorrowItems(p, key).length, 0);
+
+// ---- 今日の進み具合（0.13.0〜・ホームの円形グラフと患者カードの色の帯） ----
+// done：今日済ませたもの（タスク・回診・採血の確認・培養の確認・家族IC）
+// over：期限切れ・警告（赤）、todo：まだ（青）、wait：結果待ち（オーダー済で今日までのもの・採血 あり（確認未））
+export function todayProgress(p, key = dayKey()) {
+  const items = remainingItems(p, key);
+  const isToday = (ms) => !!ms && dayKey(new Date(ms)) === key;
+  let done = (p.tasks || []).filter((t) => t.state === 'done' && isToday(t.doneAt)).length;
+  if (p.location === 'inpatient') {
+    const d = dailyGet(p, key);
+    if (d.visit === 'done' && isMine(p)) done++;
+    if (d.blood === 'done') done++;
+  }
+  done += (p.cultures || []).filter((c) => !cultureOpen(c) && c.doneAt && c.doneAt >= key).length;
+  if (p.lastICDate && p.lastICDate >= key && !(p.tasks || []).some((t) => t.kind === 'ic' && t.state === 'done' && isToday(t.doneAt))) done++;
+  const ordered = (p.tasks || []).filter((t) => (t.state === 'ordered' || t.state === 'resulted') && isDueNow(t)).length;
+  const over = items.filter((it) => it.tone === 'r').length;
+  const waitItems = items.filter((it) => it.tone === 'a').length;
+  const todo = items.length - over - waitItems;
+  const wait = ordered + waitItems;
+  return { done, over, todo, wait, left: items.length, total: done + over + todo + wait };
+}
+
+// 患者カードの左の色の帯：赤（期限切れ・警告）→ 青（やることあり）→ 黄（結果待ちだけ）→ 緑（今日の分が完了）→ 灰（なし）
+export function statusOf(p, key = dayKey()) {
+  const pr = todayProgress(p, key);
+  if (pr.over) return 'r';
+  if (pr.todo) return 'b';
+  if (pr.wait) return 'a';
+  if (pr.done) return 'ok';
+  return 'none';
+}
+
+// ホームの円形グラフ：何人分かを足す
+export function progressSum(patients, key = dayKey()) {
+  const s = { done: 0, over: 0, todo: 0, wait: 0, left: 0, total: 0 };
+  for (const p of patients) {
+    const pr = todayProgress(p, key);
+    for (const k of Object.keys(s)) s[k] += pr[k];
+  }
+  return s;
+}
 
 // ---- 終わり方 ----
 export function endingLabel(p) {
@@ -691,7 +733,7 @@ function listDone(p, type) {
 }
 
 // タスクが動いたあとに次に何をするか
-//   'toInpatient' 入院患者の画面へ / 'toFollowup' 帰宅後フォローへ / 'askPast' 過去の一覧へ（残すか聞く）
+//   'toInpatient' 入院患者の画面へ / 'toFollowup' フォローへ / 'askPast' 過去の一覧へ（残すか聞く）
 export function progress(p) {
   const allOpen = p.tasks.filter(isOpen);
   if (p.location === 'er' && p.ending) {
@@ -704,7 +746,7 @@ export function progress(p) {
     if (t === 'home') {
       const list = p.tasks.filter((x) => x.group === 'home');
       if (list.some(isOpen)) return null;
-      // 結果の出ていない培養も帰宅後フォローへ
+      // 結果の出ていない培養もフォローへ
       return allOpen.length || openCultures(p).length ? 'toFollowup' : 'askPast';
     }
     // 他科入院は結果確認がすべて終わるまで待つ
@@ -720,7 +762,7 @@ export function progress(p) {
   return null;
 }
 
-// 帰宅後フォローに移すもの（タスク＋結果の出ていない培養）の数
+// フォローに移すもの（タスク＋結果の出ていない培養）の数
 export const followupCount = (p) => p.tasks.filter(isOpen).length + openCultures(p).length;
 
 // 救急外来から救急科に入院：その場で病棟・病室・入院日を入れて、すぐ入院患者へ
@@ -766,7 +808,7 @@ export function moveToFollowup(p, defaultDays = 3) {
 }
 
 // ---- 退院・転院・死亡（入院）：終わり方のリストが途中でも、入院患者の一覧から外す（0.12.1〜） ----
-// 済んでいないものは帰宅後フォローへ（期限は終わり方の日から7日後）。この先の予定（明日以降の日付つき）は「なし」に
+// 済んでいないものはフォローへ（期限は終わり方の日から7日後）。この先の予定（明日以降の日付つき）は「なし」に
 export const LEAVE_ENDINGS = ['discharge', 'transfer', 'death'];
 export const LEAVE_DUE_DAYS = 7;
 export const canLeaveList = (p) => p.location === 'inpatient' && !!p.ending && LEAVE_ENDINGS.includes(p.ending.type);

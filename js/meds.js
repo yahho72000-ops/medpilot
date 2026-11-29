@@ -189,7 +189,7 @@ export function medStatus(m, day = ymd(), weight = null) {
     const f = flowNow(m, weight);
     return { text: `${f.dose}${f.ml && !f.needWeight ? `（${f.ml}）` : ''} ・ ${k}日目`, tone: 'a', flow: f, day: k };
   }
-  if (m.planDays) return { text: `${k}/${m.planDays}日目`, tone: k > m.planDays ? 'r' : k === m.planDays ? 'r' : 'a' };
+  if (m.planDays) return { text: `${k}/${m.planDays}日目`, tone: k > m.planDays ? 'r' : k === m.planDays ? 'b' : 'a' };
   return { text: `継続中 ${k}日目`, tone: 'a' };
 }
 
@@ -310,7 +310,7 @@ export function deferCulture(c, toDate) {
 
 export function cultureStatus(c, day = ymd()) {
   const s = CULTURE_STAGES[c.stage] || CULTURE_STAGES.submitted;
-  if (cultureDue(c, day)) return { text: c.due < day ? `確認日を過ぎています（${md(c.due)}）` : '今日 確認', tone: 'r' };
+  if (cultureDue(c, day)) return { text: c.due < day ? `確認日を過ぎています（${md(c.due)}）` : '今日 確認', tone: c.due < day ? 'r' : 'b' };
   if (cultureOpen(c) && c.due) return { text: `${s.short} ・ 確認 ${md(c.due)}`, tone: s.tone };
   return { text: s.short, tone: s.tone };
 }

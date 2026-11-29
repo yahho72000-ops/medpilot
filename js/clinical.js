@@ -63,10 +63,10 @@ export function clinicalTodayRows(p) {
   const rows = [];
   for (const c of t.cultures) {
     const s = K.cultureStatus(c);
-    rows.push(`<div class="trow" data-act="tapCulture" data-pid="${p.id}" data-cid="${c.id}">${checkBtn(p, 'culture', `data-cid="${c.id}"`)}<div class="tlabel">${esc(K.cultureTitle(c))} 確認<span class="muted small">　${md(c.submitted)} 提出</span></div><div class="tstate">${chip(s.text, 'r')}</div></div>`);
+    rows.push(`<div class="trow" data-act="tapCulture" data-pid="${p.id}" data-cid="${c.id}">${checkBtn(p, 'culture', `data-cid="${c.id}"`)}<div class="tlabel">${esc(K.cultureTitle(c))} 確認<span class="muted small">　${md(c.submitted)} 提出</span></div><div class="tstate">${chip(s.text, s.tone)}</div></div>`);
   }
   for (const m of t.meds) {
-    rows.push(`<div class="trow" data-act="tapMed" data-pid="${p.id}" data-mid="${m.id}">${checkBtn(p, 'med', `data-mid="${m.id}"`)}<div class="tlabel">${dot(m.cat)}${esc(K.medFinalLabel(m))}</div><div class="tstate">${chip(K.medFinal(m) === 'final' ? '最終日' : '予定超え', 'r')}</div></div>`);
+    rows.push(`<div class="trow" data-act="tapMed" data-pid="${p.id}" data-mid="${m.id}">${checkBtn(p, 'med', `data-mid="${m.id}"`)}<div class="tlabel">${dot(m.cat)}${esc(K.medFinalLabel(m))}</div><div class="tstate">${chip(K.medFinal(m) === 'final' ? '最終日' : '予定超え', K.medFinal(m) === 'final' ? 'b' : 'r')}</div></div>`);
   }
   return rows.join('');
 }
@@ -76,7 +76,7 @@ export function cultureChip(p) {
   const open = K.openCultures(p);
   if (!open.length) return '';
   const due = open.filter((c) => K.cultureDue(c)).length;
-  return due ? chip(`培養 確認${due}`, 'r') : chip(`培養待ち ${open.length}`, 'a');
+  return due ? chip(`培養 確認${due}`, 'b') : chip(`培養待ち ${open.length}`, 'a');
 }
 
 // ---- 薬の操作 ----

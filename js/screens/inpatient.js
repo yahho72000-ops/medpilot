@@ -4,7 +4,8 @@ import { esc, md, mdw, ymd, dayKey } from '../util.js';
 import { state, findPatient, savePatient, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
-import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, mineChip, checkBtn } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, mineChip, checkBtn, isNeo } from './common.js';
+import { icon } from '../icons.js';
 import { o2Block } from '../oxygenUI.js';
 import * as ui from '../ui.js';
 import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../clinical.js';
@@ -16,11 +17,11 @@ import { canMakeSet } from '../actions.js';
 function rowChips(p) {
   const out = [];
   const d = M.dailyGet(p);
-  if (d.visit === 'todo' && M.isMine(p)) out.push(chip('回診 未', 'r'));
+  if (d.visit === 'todo' && M.isMine(p)) out.push(chip('回診 未', 'b'));
   if (M.bloodOpen(d.blood)) out.push(chip(M.BLOOD[d.blood].short, M.BLOOD[d.blood].tone));
   const open = M.openTasks(p);
   const admitOpen = open.filter((t) => t.group === 'admit').length;
-  if (admitOpen) out.push(chip(`入院手続き 残り${admitOpen}`, 'r'));
+  if (admitOpen) out.push(chip(`入院手続き 残り${admitOpen}`, 'b'));
   for (const t of open.filter((x) => x.group !== 'admit')) out.push(taskChip(t));
   if (M.icWarn(p)) out.push(chip(`家族IC ${M.icDays(p)}日前`, 'r', 'bold'));
   for (const dv of M.activeDevices(p).filter(M.deviceWarn)) out.push(chip(`${dv.type} ${M.deviceDay(dv)}日目`, 'r', 'bold'));
@@ -39,6 +40,41 @@ export function setPage(n) {
   const el = document.querySelector('.ppage');
   if (el) el.classList.add(n > was ? 'from-right' : 'from-left');
   return true;
+}
+
+// ---- 新しい見た目の患者カード（0.13.0〜）：左に色の帯、右上に「残り」、標準・コンパクト・詳細 ----
+const SORT_SHORT = { days: '入院日数', tasks: 'タスク数', bed: 'ベッド', manual: '手で並べる' };
+function codeMark(p) {
+  if (p.codeStatus === 'dnar' || p.codeStatus === 'partial') return chip(M.CODE_STATUS[p.codeStatus], 'o', 'bold');
+  if (!p.codeStatus || p.codeStatus === 'unknown') return chip('CODE 未確認', 'a');
+  return '<span class="tiny">CODE Full</span>';
+}
+function ptCard(p, move) {
+  const style = ['std', 'compact', 'detail'].includes(state.meta.settings.cardStyle) ? state.meta.settings.cardStyle : 'std';
+  const st = M.statusOf(p);
+  const pr = M.todayProgress(p);
+  const leftMark = pr.left ? `<span class="pt-left"><b>${pr.left}</b><small>残り</small></span>`
+    : st === 'ok' ? `<span class="pt-left">${icon('check')}</span>` : '';
+  const tags = `${M.isMine(p) ? '' : mineChip(p)}${p.ending ? `<span class="tag">${esc(M.endingLabel(p))}</span>` : ''}${missingChip(p)}`;
+  const who = [M.ageLabel(p.ageBand), M.SEX[p.sex]].filter(Boolean).join(' ');
+  const main = M.mainProblem(p);
+  const chips = rowChips(p);
+  if (style === 'compact') {
+    return `<div class="ptwrap"><button class="ptcard compact st-${st}" data-act="openPatient" data-id="${p.id}">
+        <span class="pt-top"><span class="pt-code">${esc(p.code)}</span>${p.bed ? `<span class="bedtag">${esc(p.bed)}</span>` : ''}<span class="pt-name">${nick(p)}</span>${tags}${leftMark}</span>
+        ${chips ? `<span class="pt-chips">${chips}</span>` : ''}
+      </button>${move}</div>`;
+  }
+  const prog = style === 'detail' && pr.total
+    ? `<span class="pt-prog"><span>TODO <b>${pr.done}/${pr.total}</b> 完了</span><span class="pbar"><i style="width:${Math.round((pr.done / pr.total) * 100)}%"></i></span>${pr.wait ? `<span>結果待ち <b>${pr.wait}</b></span>` : ''}<span>回診 <b>${M.dailyGet(p).visit === 'done' ? '済' : M.isMine(p) ? '未' : '—'}</b></span></span>`
+    : '';
+  return `<div class="ptwrap"><button class="ptcard st-${st}" data-act="openPatient" data-id="${p.id}">
+      <span class="pt-top"><span class="pt-code">${esc(p.code)}</span>${p.bed ? `<span class="bedtag">${esc(p.bed)}</span>` : ''}<span class="pt-day">入院${M.hospitalDay(p)}日目</span>${leftMark}</span>
+      <span class="pt-mid"><span class="pt-name">${nick(p)}</span>${tags}</span>
+      <span class="pt-sub">${who ? `<span>${esc(who)}</span>` : ''}${main ? `<span class="main">${esc(main)}</span>` : ''}${codeMark(p)}</span>
+      ${chips ? `<span class="pt-chips">${chips}</span>` : ''}
+      ${prog}
+    </button>${move}</div>`;
 }
 
 // ---- 一覧 ----
@@ -60,12 +96,14 @@ export const inListScreen = {
       .join('');
     const counts = { all: all.length, mine: mine.length, other: others.length };
     const filters = `<div class="seg filt">${Object.entries(FILTERS).map(([k, l]) => `<button class="${k === filter ? 'on' : ''}" data-act="inFilter" data-v="${k}">${l} ${counts[k]}</button>`).join('')}</div>`;
+    const neo = isNeo();
     const rows = list
       .map((p, i) => {
         const tag = (p.ending ? `<span class="tag">${esc(M.endingLabel(p))}</span>` : '') + (M.isMine(p) ? '' : mineChip(p));
         const move = mode === 'manual'
           ? `<div class="move"><button class="mini" data-act="moveUp" data-pid="${p.id}" ${i === 0 ? 'disabled' : ''} aria-label="上へ">▲</button><button class="mini" data-act="moveDown" data-pid="${p.id}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="下へ">▼</button></div>`
           : '';
+        if (neo) return ptCard(p, move);
         return `<div class="lrow-wrap"><button class="lrow" data-act="openPatient" data-id="${p.id}">
             <div class="row-between"><div class="nameline"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span></div><div class="muted small">入院${M.hospitalDay(p)}日目</div></div>
             <div class="row-gap wrap">${missingChip(p)}${tag}<span class="muted small">${esc([demo(p), codeText(p)].filter(Boolean).join(' ・ '))}</span></div>
@@ -85,6 +123,13 @@ export const inListScreen = {
       if (day === 'tomorrow') body = `${toggle}${tomorrowView(who, sub)}`;
       else if (view === 'todo') body = `${toggle}${todoView(who, sub, { doneText: '担当の残りの TODO はありません。', postpone: 'mine' })}`;
       else body = `${toggle}${todoView(who, sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）', postpone: 'other' })}`;
+    } else if (neo) {
+      // 操作の欄（絞り込み・並べ方・まとめての操作）と患者カードを分ける
+      body = `${all.length ? `<div class="ctrl">
+          <div class="ctrl-row">${filters}<button class="sortbtn" data-act="inSortPick" aria-label="並べ方">${icon('sort')}<span>${esc(SORT_SHORT[mode] || '')}</span></button></div>
+          <div class="grid3 bulk-btns"><button class="btn3" data-act="pickMine">${icon('users')}担当を選ぶ</button><button class="btn3" data-act="bulkTodo" data-where="in">${icon('listPlus')}まとめてTODO</button><button class="btn3" data-act="bulkVisit">${icon('checks')}回診まとめて済</button></div>
+        </div>` : ''}
+        <div class="ptlist">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
     } else body = `${all.length ? `${filters}<div class="grid3 bulk-btns"><button class="btn3" data-act="pickMine">担当を選ぶ</button><button class="btn3" data-act="bulkTodo" data-where="in">まとめてTODO</button><button class="btn3" data-act="bulkVisit">回診まとめて済</button></div>` : ''}<div class="chips-row">${sorts}</div>
       <div class="lrows">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
     return `${header(`入院患者　${all.length}人`, 'メニュー')}
@@ -98,6 +143,13 @@ export const inListScreen = {
     todoDay(ds) {
       current().params.day = ds.v === 'tomorrow' ? 'tomorrow' : 'today';
       render();
+    },
+    // 並べ方を選ぶ（新しい見た目では1つのボタンに畳んである）
+    async inSortPick() {
+      const mode = state.meta.settings.inpatientSort || 'days';
+      const v = await ui.choose('並べ方', '', Object.entries(M.IN_SORTS).map(([k, l]) => ({ v: k, label: `${k === mode ? '✓ ' : ''}${l}`, tone: k === mode ? 'btn' : 'btn2' })));
+      if (!v || v === mode) return;
+      await inListScreen.actions.inSort({ v });
     },
     async inFilter(ds) {
       state.meta.settings.inFilter = ds.v;
@@ -196,7 +248,7 @@ function wardBlock(p) {
 
 function dailyRows(p) {
   const d = M.dailyGet(p);
-  const visit = d.visit === 'done' ? chip('済', 'g') : chip('未', 'r');
+  const visit = d.visit === 'done' ? chip('済', 'ok') : chip('未', 'b');
   const b = M.BLOOD[d.blood] || M.BLOOD.unknown;
   const blood = chip(b.text, b.tone);
   const bloodLook = d.blood === 'done' ? 'on' : d.blood === 'yes' ? 'mid' : d.blood === 'none' ? 'none' : '';
@@ -230,7 +282,7 @@ export const inPatientScreen = {
       .map((n) => `<div class="note" data-act="lpNote" data-pid="${p.id}" data-nid="${n.id}"><span class="muted note-date">${md(n.date)}</span><span class="note-text">${esc(n.text)}</span></div>`)
       .join('');
     const endingBox = p.ending
-      ? `<div class="card ending"><div class="row-between"><div><span class="tag">${esc(M.endingLabel(p))}</span><span class="muted small">　${md(p.ending.at)}</span></div><button class="mini" data-act="cancelEnding" data-pid="${p.id}">取り消す</button></div>${M.canLeaveList(p) ? `<button class="btn2" data-act="leaveList" data-pid="${p.id}">一覧から外す（残りは帰宅後フォローへ）</button>` : ''}</div>`
+      ? `<div class="card ending"><div class="row-between"><div><span class="tag">${esc(M.endingLabel(p))}</span><span class="muted small">　${md(p.ending.at)}</span></div><button class="mini" data-act="cancelEnding" data-pid="${p.id}">取り消す</button></div>${M.canLeaveList(p) ? `<button class="btn2" data-act="leaveList" data-pid="${p.id}">一覧から外す（残りはフォローへ）</button>` : ''}</div>`
       : '';
     const page = Number(params.page) === 2 ? 2 : 1;
     if (page === 1) {
