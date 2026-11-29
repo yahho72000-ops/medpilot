@@ -64,8 +64,8 @@ export const handoffScreen = {
   },
   actions: {
     hoTab(ds) { switchTab(ds.v); },
-    swipeNext() { switchTab('in'); },
-    swipePrev() { switchTab('er'); },
+    swipeNext() { return switchTab('in'); },
+    swipePrev() { return switchTab('er'); },
     hoOpen(ds) {
       const p = state.patients.find((x) => x.id === ds.pid);
       if (p) openPatient(p);
@@ -91,10 +91,11 @@ export const handoffScreen = {
 function switchTab(tab) {
   const cur = current();
   const was = cur.params.tab || 'er';
-  if (was === tab) return;
+  if (was === tab) return false;
   cur.params.tab = tab;
   render();
   const el = document.querySelector('.ppage');
   if (el) el.classList.add(tab === 'in' ? 'from-right' : 'from-left');
+  return true;
 }
 

@@ -124,8 +124,8 @@ export const erPatientScreen = {
   },
   actions: {
     setPage(ds) { setPage(Number(ds.v)); },
-    swipeNext() { setPage(2); },
-    swipePrev() { setPage(1); },
+    swipeNext() { return setPage(2); },
+    swipePrev() { return setPage(1); },
   },
 };
 

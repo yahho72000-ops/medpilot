@@ -37,13 +37,13 @@ export function nameLine(p) {
   return `<span class="code">${esc(p.code)}</span><span class="who">${p.bed ? `　${esc(p.bed)}` : ''}　${esc(p.nickname)}</span>`;
 }
 
-// 担当・担当外の印（入院患者）。clickable ならタップで切り替え
+// 担当・担当外の印（入院患者）。clickable なら「☑ 担当」のチェックボックス（タップで切り替え）
 export function mineChip(p, clickable = false) {
   const mine = M.isMine(p);
-  const cls = `chip ${mine ? 'mine' : 'other'}`;
-  return clickable
-    ? `<button class="${cls}" data-act="toggleMine" data-pid="${p.id}" aria-label="${mine ? '担当（タップで担当外に）' : '担当外（タップで担当に）'}">${mine ? '担当' : '担当外'}</button>`
-    : `<span class="${cls}">${mine ? '担当' : '担当外'}</span>`;
+  if (clickable) {
+    return `<button class="mine-ck ${mine ? 'on' : ''}" data-act="toggleMine" data-pid="${p.id}" role="checkbox" aria-checked="${mine}" aria-label="担当（タップで切り替え）"><span class="box">${mine ? '✓' : ''}</span>担当</button>`;
+  }
+  return `<span class="chip ${mine ? 'mine' : 'other'}">${mine ? '担当' : '担当外'}</span>`;
 }
 
 // 入っていない項目（ID・あだ名・年代・性別）があるときの印

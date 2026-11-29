@@ -1,7 +1,7 @@
 // MedPilot の起動、画面の登録、タップ・長押しの受け付け、自動ロック
 
 import { state, init, onPatientsChanged } from './store.js';
-import { register, go, actionFor, current } from './router.js';
+import { register, go, back, actionFor, current, getStack } from './router.js';
 import * as ui from './ui.js';
 import { patientActions } from './actions.js';
 import { menuScreen } from './screens/menu.js';
@@ -96,8 +96,28 @@ document.addEventListener('touchend', (e) => {
   // 横に 60px 以上、縦より十分に大きく、すばやく動かしたときだけ
   if (dt > 700 || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
   const fn = actionFor(dx < 0 ? 'swipeNext' : 'swipePrev');
-  if (fn) Promise.resolve().then(() => fn({}, null, e)).catch((err) => console.error(err));
+  Promise.resolve()
+    .then(() => (fn ? fn({}, null, e) : false))
+    // 右スワイプで、もう左にページ（タブ）がなければ 1 つ前の画面へ
+    .then((moved) => { if (dx > 0 && !moved) swipeBack(); })
+    .catch((err) => console.error(err));
 }, { passive: true });
+
+// スワイプでは戻らない画面（入力の途中で、うっかり戻ると入れたものが消える画面）
+const NO_SWIPE_BACK = new Set(['menu', 'lock', 'setup', 'register', 'summaryImport', 'summaryConfirm', 'summaryBulk', 'labImport', 'labConfirm', 'cultureImport', 'cultureConfirm', 'tplEdit']);
+function swipeBack() {
+  const cur = current();
+  if (!cur || NO_SWIPE_BACK.has(cur.name) || ui.sheetOpen()) return;
+  if (getStack().length > 1) back();
+  else go('menu', {}, { reset: true });
+  // 左から少し動かして、戻ったことがわかるように（下に固定したボタンが動かないよう、中身だけ）
+  const page = document.querySelector('.ppage');
+  if (page) { page.classList.add('from-left'); return; }
+  const app = document.getElementById('app');
+  app.classList.remove('back-in');
+  void app.offsetWidth;
+  app.classList.add('back-in');
+}
 
 document.addEventListener('pointerdown', (e) => {
   state.lastActive = Date.now();

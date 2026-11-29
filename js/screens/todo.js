@@ -41,19 +41,21 @@ export function todoView(list, sub = (p) => '', { doneText = '残りの TODO は
 export function switchView(v, order = ['list', 'todo']) {
   const cur = current();
   const was = order.includes(cur.params.view) ? cur.params.view : order[0];
-  if (was === v || !order.includes(v)) return;
+  if (was === v || !order.includes(v)) return false;
   cur.params.view = v;
   render();
   const el = document.querySelector('.ppage');
   if (el) el.classList.add(order.indexOf(v) > order.indexOf(was) ? 'from-right' : 'from-left');
+  return true;
 }
 
+// 右スワイプでいちばん左のタブにいるときは false（main.js がメニューへ戻す）
 export function viewActionsFor(order) {
   const at = () => { const v = current().params.view; return Math.max(0, order.indexOf(v)); };
   return {
     listView(ds) { switchView(ds.v, order); },
-    swipeNext() { const i = at(); if (i < order.length - 1) switchView(order[i + 1], order); },
-    swipePrev() { const i = at(); if (i > 0) switchView(order[i - 1], order); },
+    swipeNext() { const i = at(); return i < order.length - 1 ? switchView(order[i + 1], order) : false; },
+    swipePrev() { const i = at(); return i > 0 ? switchView(order[i - 1], order) : false; },
   };
 }
 export const viewActions = viewActionsFor(['list', 'todo']);

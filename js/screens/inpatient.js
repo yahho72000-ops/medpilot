@@ -28,15 +28,16 @@ function rowChips(p) {
   return out.join('');
 }
 
-// ページを切り替える（右から／左から少し動かす）
+// ページを切り替える（右から／左から少し動かす）。動いたら true（1枚目で右スワイプなら false → 前の画面へ）
 export function setPage(n) {
   const cur = current();
   const was = Number(cur.params.page) === 2 ? 2 : 1;
-  if (was === n) return;
+  if (was === n) return false;
   cur.params.page = n;
   render();
   const el = document.querySelector('.ppage');
   if (el) el.classList.add(n > was ? 'from-right' : 'from-left');
+  return true;
 }
 
 // ---- 一覧 ----
@@ -77,7 +78,7 @@ export const inListScreen = {
     let body;
     if (view === 'todo') body = todoView(M.sortInpatients(mine, mode), sub, { doneText: '担当の残りの TODO はありません。' });
     else if (view === 'other') body = todoView(M.sortInpatients(others, mode), sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）' });
-    else body = `${all.length ? filters : ''}<div class="chips-row">${sorts}</div>
+    else body = `${all.length ? `${filters}<button class="btn3 mine-pick" data-act="pickMine">担当を選ぶ（チェックで付け外し）</button>` : ''}<div class="chips-row">${sorts}</div>
       <div class="lrows">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
     return `${header(`入院患者　${all.length}人`, 'メニュー')}
       ${all.length ? listTabs(view, tabs) : ''}
@@ -91,6 +92,35 @@ export const inListScreen = {
       state.meta.settings.inFilter = ds.v;
       await saveMeta('settings');
       render();
+    },
+    // 担当をまとめて直す：全員のチェックボックス（チェック＝担当）
+    async pickMine() {
+      const list = M.sortInpatients(allInpatients(), state.meta.settings.inpatientSort || 'days');
+      const rows = list.map((p) => `<label class="ck-row"><input type="checkbox" data-mine-id="${p.id}" ${M.isMine(p) ? 'checked' : ''}><span class="ck-body"><span><span class="code">${esc(p.code)}</span>${p.bed ? `　${esc(p.bed)}` : ''}　${p.nickname ? esc(p.nickname) : '<span class="muted">あだ名なし</span>'}</span><span class="muted small">${esc([demo(p), `入院${M.hospitalDay(p)}日目`].filter(Boolean).join(' ・ '))}</span></span></label>`).join('');
+      const picked = await ui.custom(`<div class="sheet-title">担当を選ぶ</div>
+        <div class="muted small">チェックが付いている人が担当、外した人が担当外です。</div>
+        <div class="ck-list mine-list">${rows}</div>
+        <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="pickMineOk">決める</button></div>`);
+      if (!picked) return;
+      const before = list.map((p) => [p, M.isMine(p)]);
+      let n = 0;
+      for (const [p, was] of before) {
+        const now = picked.has(p.id);
+        if (now === was) continue;
+        p.mine = now;
+        await savePatient(p);
+        n++;
+      }
+      render();
+      if (!n) return ui.toast('変わったところはありません');
+      const mineN = list.filter(M.isMine).length;
+      ui.toast(`担当 ${mineN}人・担当外 ${list.length - mineN}人にしました`, async () => {
+        for (const [p, was] of before) if (M.isMine(p) !== was) { p.mine = was; await savePatient(p); }
+        render();
+      });
+    },
+    pickMineOk() {
+      ui.resolveSheet(new Set([...document.querySelectorAll('input[data-mine-id]')].filter((x) => x.checked).map((x) => x.dataset.mineId)));
     },
     async inSort(ds) {
       if (ds.v === 'manual') {
@@ -243,8 +273,8 @@ export const inPatientScreen = {
   },
   actions: {
     setPage(ds) { setPage(Number(ds.v)); },
-    swipeNext() { setPage(2); },
-    swipePrev() { setPage(1); },
+    swipeNext() { return setPage(2); },
+    swipePrev() { return setPage(1); },
     async icToday(ds) {
       const p = findPatient(ds.pid);
       const before = p.lastICDate;

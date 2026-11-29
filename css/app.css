@@ -393,3 +393,12 @@ body.private #privacy { display: flex; }
 .graph .g-band { font-size: 9px; font-weight: 700; }
 .bulk-card { gap: 6px; }
 .bulk-card.skip { opacity: .5; }
+/* 右スワイプで戻ったとき（0.10.1） */
+#app.back-in { animation: slideL .18s ease-out; }
+/* 担当のチェックボックス（患者ページのカード）と「担当を選ぶ」（0.10.1） */
+.mine-ck { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 3px 10px 3px 7px; border-radius: 9px; border: 1px solid var(--line2); background: transparent; color: var(--sub); font-size: .85rem; font-weight: 700; }
+.mine-ck .box { width: 18px; height: 18px; border: 2px solid var(--sub); border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1; }
+.mine-ck.on { color: var(--text); border-color: var(--text); }
+.mine-ck.on .box { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-tx); }
+.mine-pick { margin-top: 6px; }
+.mine-list { max-height: 55vh; overflow-y: auto; }
