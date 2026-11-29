@@ -765,6 +765,35 @@ export function moveToFollowup(p, defaultDays = 3) {
   }
 }
 
+// ---- 退院・転院・死亡（入院）：終わり方のリストが途中でも、入院患者の一覧から外す（0.12.1〜） ----
+// 済んでいないものは帰宅後フォローへ（期限は終わり方の日から7日後）。この先の予定（明日以降の日付つき）は「なし」に
+export const LEAVE_ENDINGS = ['discharge', 'transfer', 'death'];
+export const LEAVE_DUE_DAYS = 7;
+export const canLeaveList = (p) => p.location === 'inpatient' && !!p.ending && LEAVE_ENDINGS.includes(p.ending.type);
+
+export function leavePlan(p, days = LEAVE_DUE_DAYS) {
+  const base = (p.ending && p.ending.at) || today();
+  const list = p.ending ? (IN_ENDINGS[p.ending.type] || {}).list : null;
+  const open = (p.tasks || []).filter(isOpen);
+  const drop = open.filter((t) => t.group !== list && t.dueDate && t.dueDate > today());
+  // 終わり方のリスト（退院サマリーなど）を先に
+  const move = open.filter((t) => !drop.includes(t)).sort((a, b) => (a.group === list ? 0 : 1) - (b.group === list ? 0 : 1));
+  return { move, drop, cultures: openCultures(p).length, due: addDays(base, days), base };
+}
+
+export function leaveInpatientList(p, days = LEAVE_DUE_DAYS) {
+  const { move, drop, due, base } = leavePlan(p, days);
+  for (const t of drop) setState(t, 'none');
+  for (const t of move) {
+    t.group = 'followup';
+    if (!t.dueDate) t.dueDate = due;
+  }
+  p.location = 'followup';
+  p.homeDate = base;
+  endOpenMeds(p, base);
+  endOpenFeeds(p, base);
+}
+
 export function moveToPast(p) {
   p.endedFrom = p.endedFrom || (p.ending ? p.ending.from : p.location);
   // 続いている薬は、その日（終わり方を選んだ日）で終了にする

@@ -230,7 +230,7 @@ export const inPatientScreen = {
       .map((n) => `<div class="note" data-act="lpNote" data-pid="${p.id}" data-nid="${n.id}"><span class="muted note-date">${md(n.date)}</span><span class="note-text">${esc(n.text)}</span></div>`)
       .join('');
     const endingBox = p.ending
-      ? `<div class="card ending"><div class="row-between"><div><span class="tag">${esc(M.endingLabel(p))}</span><span class="muted small">　${md(p.ending.at)}</span></div><button class="mini" data-act="cancelEnding" data-pid="${p.id}">取り消す</button></div></div>`
+      ? `<div class="card ending"><div class="row-between"><div><span class="tag">${esc(M.endingLabel(p))}</span><span class="muted small">　${md(p.ending.at)}</span></div><button class="mini" data-act="cancelEnding" data-pid="${p.id}">取り消す</button></div>${M.canLeaveList(p) ? `<button class="btn2" data-act="leaveList" data-pid="${p.id}">一覧から外す（残りは帰宅後フォローへ）</button>` : ''}</div>`
       : '';
     const page = Number(params.page) === 2 ? 2 : 1;
     if (page === 1) {

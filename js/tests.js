@@ -751,6 +751,21 @@ async function run() {
   pkAd[32] = 0x05;
   const pkAd2 = new Uint8Array(37);
   pkAd2[32] = 0x01;
+  // ---- 0.12.1：退院・転院・死亡で、リストが途中でも一覧から外す ----
+  withNoon(() => {
+    const T0 = ymd();
+    const pl = M.newPatient({ code: 'L1', location: 'inpatient', ward: '4E', admitDate: addDays(T0, -10) }, M.DEFAULT_TEMPLATES);
+    M.addPlanItems(pl, [{ label: 'CT', steps: 3, dates: null }, { label: 'Xp', steps: 3, dates: [addDays(T0, 2)] }], dayKey());
+    pl.meds = [{ id: 'm9', name: 'CTRX', cat: 'abx', start: addDays(T0, -3) }];
+    M.applyEnding(pl, 'discharge', M.DEFAULT_TEMPLATES);
+    pl.tasks.find((t) => t.label === '退院処方').state = 'done';
+    eq('外す：退院・転院・死亡だけ（転科はリストがないので要らない）', ['discharge', 'transfer', 'death', 'transfer_dept'].map((type) => M.canLeaveList({ location: 'inpatient', ending: { type } })), [true, true, true, false]);
+    const lp = M.leavePlan(pl);
+    eq('外す：移すもの・なしにするもの・期限（7日後）', [lp.move.map((t) => t.label), lp.drop.map((t) => t.label), lp.due], [['CT', '退院サマリー', '紹介元への返書', '次回外来の予約'], ['Xp'], addDays(T0, 7)]);
+    M.leaveInpatientList(pl);
+    eq('外す：帰宅後フォローへ・期限が入る・この先の予定はなし・薬はその日で終了', [pl.location, pl.homeDate, pl.tasks.filter((t) => t.group === 'followup' && M.isOpen(t)).map((t) => [t.label, t.dueDate === addDays(T0, 7)]), pl.tasks.find((t) => t.label === 'Xp').state, pl.meds[0].end], ['followup', T0, [['CT', true], ['退院サマリー', true], ['紹介元への返書', true], ['次回外来の予約', true]], 'none', T0]);
+    eq('外す：フォローが全部済めば過去の一覧へ', (() => { for (const t of pl.tasks) if (M.isOpen(t)) t.state = 'done'; return M.progress(pl); })(), 'askPast');
+  });
   eq('Face ID：本人確認（UV）した答えだけ通す', [verifiedFlags(pkAd.buffer), verifiedFlags(pkAd2.buffer), verifiedFlags(new ArrayBuffer(10))], [true, false, false]);
 
   const pass = results.filter((r) => r.ok).length;

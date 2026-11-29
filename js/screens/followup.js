@@ -55,7 +55,7 @@ export const followupScreen = {
           .join('');
         return `<div class="card">
           <div class="row-between"><div class="nameline"><span class="code">${esc(p.code)}</span><span class="muted">　${nick(p)}</span>${missingChip(p)}</div><button class="mini" data-act="revealId" data-pid="${p.id}">IDを表示</button></div>
-          <div class="muted small">${esc([demo(p), `${md(p.homeDate)} 帰宅`].filter(Boolean).join(' ・ '))}</div>
+          <div class="muted small">${esc([demo(p), `${md(p.homeDate)} ${p.ending && p.ending.from === 'inpatient' ? M.endingLabel(p) : '帰宅'}`].filter(Boolean).join(' ・ '))}</div>
           <div class="tlist">${cultures}${tasks}</div>
           <div class="grid2"><button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button><button class="btn3" data-act="endFollow" data-pid="${p.id}">フォローを終える</button></div>
         </div>`;

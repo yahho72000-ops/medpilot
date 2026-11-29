@@ -1301,6 +1301,36 @@ export const patientActions = {
     await afterChange(p);
   },
 
+  // 退院・転院・死亡：リストが途中でも入院患者の一覧から外す（0.12.1〜）。済んでいないものは帰宅後フォローへ
+  async leaveList(ds) {
+    const p = P(ds);
+    if (!p || !M.canLeaveList(p)) return;
+    const plan = M.leavePlan(p);
+    const label = M.endingLabel(p);
+    if (!plan.move.length && !plan.cultures) {
+      await askPast(p, `${label}：済んでいないものはありません`);
+      return;
+    }
+    const names = plan.move.map((t) => t.label);
+    const what = `${names.slice(0, 4).join('・')}${names.length > 4 ? ` ほか${names.length - 4}件` : ''}${plan.cultures ? `${names.length ? '・' : ''}結果待ちの培養 ${plan.cultures}件` : ''}`;
+    const v = await ui.choose('入院患者の一覧から外しますか？', `<div class="stack small">
+        <div>まだ済んでいないもの（${esc(what)}）は「帰宅後フォロー」に移します。期限は${esc(label)}の日から${M.LEAVE_DUE_DAYS}日後（${esc(mdw(plan.due))}）で、その朝のまとめ通知に出ます。</div>
+        ${plan.drop.length ? `<div>この先の予定（${esc(plan.drop.map((t) => `${t.label} ${md(t.dueDate)}`).slice(0, 3).join('・'))}${plan.drop.length > 3 ? ' など' : ''}）は「なし」にします。</div>` : ''}
+      </div>`, [{ v: 'go', label: '外す（帰宅後フォローへ）', tone: 'btn' }]);
+    if (v !== 'go') return;
+    const snap = JSON.parse(JSON.stringify(p));
+    for (const t of plan.drop) await N.clearTaskTimer(t);
+    M.leaveInpatientList(p);
+    await savePatient(p);
+    backTo('inList');
+    ui.toast(`入院患者の一覧から外しました（${M.followupCount(p)}件を帰宅後フォローへ）`, async () => {
+      for (const k of Object.keys(p)) delete p[k];
+      Object.assign(p, snap);
+      await savePatient(p);
+      render();
+    });
+  },
+
   async cancelEnding(ds) {
     const p = P(ds);
     const ok = await ui.choose('終わり方を取り消しますか？', '追加したリストのうち、まだ済んでいないものは消えます。', [{ v: 'yes', label: '取り消す', tone: 'btn' }]);
