@@ -730,3 +730,20 @@ body.has-nav #toast-layer { bottom: calc(env(safe-area-inset-bottom) + 132px); }
 .neo .ho-sec { border-top-color: var(--line); }
 .todo-head { flex-wrap: wrap; column-gap: 2px; }
 .todo-head > span { white-space: nowrap; }
+
+/* ===== 0.14.1：設定・申し送り・フォロー ===== */
+/* 設定：左に色つきの四角のアイコン（iPhone の設定アプリのように） */
+.srow { min-height: 48px; }
+.srow-l { display: inline-flex; align-items: center; gap: 12px; text-align: left; }
+.rowic { flex: 0 0 30px; width: 30px; height: 30px; border-radius: 8px; background: var(--ic); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.rowic .ic { width: 18px; height: 18px; stroke-width: 2.1; }
+/* 申し送り・フォロー：頭を患者ページと同じに、左に色の帯 */
+.neo .neo-ho, .neo .fol-card { --stc: var(--st-n); position: relative; overflow: hidden; padding-left: 16px; }
+.neo .neo-ho::before, .neo .fol-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--stc); }
+.no-sbar .neo-ho::before, .no-sbar .fol-card::before { display: none; }
+.neo-ho .ho-head { display: flex; flex-direction: column; gap: 2px; width: 100%; font-size: 1rem; font-weight: 400; }
+.neo-ho .ho-head .pt-top { width: 100%; }
+.neo .pt-day-r { margin-left: auto; }
+.neo .fol-card .pt-top .mini { margin-left: auto; }
+.neo .fol-card .bedtag { color: var(--sub); font-weight: 600; }
+.neo .ho-sec { display: flex; }

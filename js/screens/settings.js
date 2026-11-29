@@ -4,7 +4,8 @@ import { esc, uuid, $ } from '../util.js';
 import { state, saveMeta, setDemo, clearDemo, wipeAll } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
-import { header, sec } from './common.js';
+import { header, sec, isNeo } from './common.js';
+import { icon } from '../icons.js';
 import { TEMPLATES } from './summary.js';
 import { changePass, createIdKeys, verifyPin } from '../crypto.js';
 import { platformAvailable, createPasskey, randomB64u } from '../passkey.js';
@@ -16,7 +17,7 @@ import * as F from '../nutrition.js';
 import { backupDays } from '../backup.js';
 import { TASK_NAME_NOTE } from '../actions.js';
 
-export const APP_VERSION = '0.14.0';
+export const APP_VERSION = '0.14.1';
 
 const seg = (act, cur, opts, key = '') =>
   `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}"${key ? ` data-k="${key}"` : ''}>${l}</button>`).join('')}</div>`;
@@ -60,9 +61,65 @@ export function applyLook() {
 export const settingsScreen = {
   render() {
     const s = state.meta.settings;
-    const row = (act, label, right = '›', data = '') => `<button class="kv btnrow" data-act="${act}" ${data}><span>${label}</span><span class="muted">${right}</span></button>`;
+    const neo = isNeo();
+    // 行：新しい見た目では、左に色つきの四角のアイコン（iPhone の設定アプリのように）
+    const row = (act, label, right = '›', data = '', ic = null) => (neo && ic
+      ? `<button class="kv btnrow srow" data-act="${act}" ${data}><span class="srow-l"><span class="rowic" style="--ic:${ic[1]}">${icon(ic[0])}</span><span>${label}</span></span><span class="muted">${right}</span></button>`
+      : `<button class="kv btnrow" data-act="${act}" ${data}><span>${label}</span><span class="muted">${right}</span></button>`);
+    const C = { gray: '#8E8E93', green: '#30B35A', orange: '#F09A1A', red: '#E5484D', teal: '#1FA8BF', indigo: '#5E5CE6', blue: '#2F7FE0', purple: '#A15FE0', mint: '#0FA3B1', brown: '#A2845E' };
+    // 設定の見出しはアイコンなし（行にアイコンがあるので）
+    const sec0 = (t) => `<div class="sec"><span>${esc(t)}</span></div>`;
+    const parts = {
+      look: `${sec0('表示')}`,
+      security: `${sec0('セキュリティ')}
+      <div class="card kvlist">
+        ${row('changePin', 'PIN を変える', '›', '', ['lock', C.gray])}
+        ${row('faceIdSetting', 'Face ID で開く', state.meta.security.passkey ? 'オン ›' : 'オフ ›', '', ['face', C.green])}
+        ${row('changePassphrase', state.meta.idKeys ? '合言葉を変える' : '合言葉を設定する', '›', '', ['key', C.orange])}
+        ${row('lockNow', '今すぐロック', '›', '', ['lock', C.blue])}
+      </div>`,
+      backup: `${sec0('バックアップ')}
+      <div class="card stack">
+        ${neo ? `<div class="srow-l"><span class="rowic" style="--ic:${C.teal}">${icon('backup')}</span><span>${backupDays() === null ? '<span class="warn-a">まだバックアップしていません</span>' : `最後のバックアップ：${backupDays() === 0 ? '今日' : `${backupDays()}日前`}`}</span></div>` : ''}
+        <div class="muted small">データはこの iPhone の中だけにあります。合言葉で暗号化したファイルに書き出して、「ファイル」→「この iPhone 内」に保存しておくと、アイコンを消してしまったときや機種変更のときに戻せます。</div>
+        ${neo ? '' : `<div>${backupDays() === null ? '<span class="warn-a">まだバックアップしていません</span>' : `最後のバックアップ：${backupDays() === 0 ? '今日' : `${backupDays()}日前`}`}</div>`}
+        <button class="btn" data-act="exportBackup">バックアップを書き出す</button>
+        <button class="btn3" data-act="restoreBackup">バックアップから戻す</button>
+        <div class="muted tiny">戻すと、今のデータは全部置き換わります。戻すには、バックアップを作ったときの合言葉が必要です。</div>
+      </div>`,
+      notify: `${sec0('通知')}
+      <div class="card kvlist">
+        ${row('goNotify', '通知（ntfy）', s.notify.topic ? (s.notify.on ? 'オン ›' : 'オフ ›') : '未設定 ›', '', ['bell', C.red])}
+      </div>`,
+      meds: `${sec0(neo ? '薬・栄養' : '薬')}
+      <div class="card kvlist">${row('goFavMeds', 'よく使う薬（種類・組成・単位）', '›', '', ['pill', C.teal])}${row('goNutri', '栄養（商品・食事の形態・治療食）', '›', '', ['meal', C.orange])}</div>`,
+      tpl: `${sec0(neo ? 'ひな形・TODO のセット' : 'ひな形')}
+      <div class="card kvlist">${Object.entries(M.TEMPLATE_NAMES).map(([k, l]) => row('editTpl', l, '›', `data-k="${k}"`, ['clipboard', C.indigo])).join('')}${row('goTaskSets', 'TODO のセット（入院患者）', `${(state.meta.taskSets || []).length}個 ›`, '', ['todo', C.mint])}</div>`,
+      labs: `${sec0('検査値')}
+      <div class="card kvlist">
+        ${row('goLabItems', '検査項目（略称・単位・カルテでの名前）', '›', '', ['flask', C.blue])}
+      </div>`,
+      ai: `${sec0('病院の AI のテンプレート')}
+      <div class="card kvlist">
+        <div class="muted small">病院の AI に一度登録して使います。中に患者さんの情報は入っていません。よく使う薬・栄養・検査項目を変えたら、登録し直すと確実です。</div>
+        ${Object.entries(TEMPLATES).map(([k, t]) => row('showTemplate', `${t.title}（${t.tag}）`, '›', `data-k="${k}"`, ['note', C.purple])).join('')}
+      </div>`,
+      demo: `${sec0('デモモード')}
+      <div class="card stack">
+        <div class="muted small">架空の患者で操作を試せます。本物のデータとは完全に分かれています。</div>
+        ${seg('setDemoMode', s.demo ? 'on' : 'off', [['off', 'オフ'], ['on', 'オン']])}
+        ${s.demo ? '<button class="btn3" data-act="resetDemo">デモの患者を作り直す</button>' : ''}
+      </div>`,
+      data: `${sec0('データ')}
+      <div class="card stack">
+        <div class="muted small">データはこの iPhone の中だけに保存されています。ホーム画面のアイコンを削除するとデータも消えます。</div>
+        <button class="danger" data-act="wipeEverything">すべてのデータを消す</button>
+      </div>`,
+    };
+    // 新しい見た目では、よく使うもの（通知・バックアップ）を上に
+    const order = neo ? ['notify', 'backup', 'security', 'meds', 'tpl', 'labs', 'ai', 'demo', 'data'] : ['security', 'backup', 'notify', 'meds', 'tpl', 'labs', 'ai', 'demo', 'data'];
     return `${header('設定', 'メニュー')}
-      ${sec('表示')}
+      ${parts.look}
       <div class="card stack">
         <div class="lbl">デザイン</div>${designPreviews(s.design)}
         <div class="lbl">背景</div>${seg('setTheme', s.theme, [['dark', '黒'], ['light', '白'], ['auto', '自動']])}
@@ -75,49 +132,7 @@ export const settingsScreen = {
         <div class="lbl">患者カードの左の色の帯</div>${seg('setLook', s.statusBar === false ? 'off' : 'on', [['on', '出す'], ['off', '出さない']], 'statusBar')}
         <div class="muted tiny">色の帯：赤＝期限切れ・警告 ／ 青＝やることあり ／ 黄＝結果待ちだけ ／ 緑＝今日の分が完了 ／ 灰＝なし</div>`}
       </div>
-      ${sec('セキュリティ')}
-      <div class="card kvlist">
-        ${row('changePin', 'PIN を変える')}
-        ${row('faceIdSetting', 'Face ID で開く', state.meta.security.passkey ? 'オン ›' : 'オフ ›')}
-        ${row('changePassphrase', state.meta.idKeys ? '合言葉を変える' : '合言葉を設定する')}
-        ${row('lockNow', '今すぐロック')}
-      </div>
-      ${sec('バックアップ')}
-      <div class="card stack">
-        <div class="muted small">データはこの iPhone の中だけにあります。合言葉で暗号化したファイルに書き出して、「ファイル」→「この iPhone 内」に保存しておくと、アイコンを消してしまったときや機種変更のときに戻せます。</div>
-        <div>${backupDays() === null ? '<span class="warn-a">まだバックアップしていません</span>' : `最後のバックアップ：${backupDays() === 0 ? '今日' : `${backupDays()}日前`}`}</div>
-        <button class="btn" data-act="exportBackup">バックアップを書き出す</button>
-        <button class="btn3" data-act="restoreBackup">バックアップから戻す</button>
-        <div class="muted tiny">戻すと、今のデータは全部置き換わります。戻すには、バックアップを作ったときの合言葉が必要です。</div>
-      </div>
-      ${sec('通知')}
-      <div class="card kvlist">
-        ${row('goNotify', '通知（ntfy）', s.notify.topic ? (s.notify.on ? 'オン ›' : 'オフ ›') : '未設定 ›')}
-      </div>
-      ${sec('薬')}
-      <div class="card kvlist">${row('goFavMeds', 'よく使う薬（種類・組成・単位）')}${row('goNutri', '栄養（商品・食事の形態・治療食）')}</div>
-      ${sec('ひな形')}
-      <div class="card kvlist">${Object.entries(M.TEMPLATE_NAMES).map(([k, l]) => row('editTpl', l, '›', `data-k="${k}"`)).join('')}${row('goTaskSets', 'TODO のセット（入院患者）', `${(state.meta.taskSets || []).length}個 ›`)}</div>
-      ${sec('検査値')}
-      <div class="card kvlist">
-        ${row('goLabItems', '検査項目（略称・単位・カルテでの名前）')}
-      </div>
-      ${sec('病院の AI のテンプレート')}
-      <div class="card kvlist">
-        <div class="muted small">病院の AI に一度登録して使います。中に患者さんの情報は入っていません。よく使う薬・栄養・検査項目を変えたら、登録し直すと確実です。</div>
-        ${Object.entries(TEMPLATES).map(([k, t]) => row('showTemplate', `${t.title}（${t.tag}）`, '›', `data-k="${k}"`)).join('')}
-      </div>
-      ${sec('デモモード')}
-      <div class="card stack">
-        <div class="muted small">架空の患者で操作を試せます。本物のデータとは完全に分かれています。</div>
-        ${seg('setDemoMode', s.demo ? 'on' : 'off', [['off', 'オフ'], ['on', 'オン']])}
-        ${s.demo ? '<button class="btn3" data-act="resetDemo">デモの患者を作り直す</button>' : ''}
-      </div>
-      ${sec('データ')}
-      <div class="card stack">
-        <div class="muted small">データはこの iPhone の中だけに保存されています。ホーム画面のアイコンを削除するとデータも消えます。</div>
-        <button class="danger" data-act="wipeEverything">すべてのデータを消す</button>
-      </div>
+      ${order.map((k) => parts[k]).join('')}
       <div class="muted small center">MedPilot ${APP_VERSION}</div>`;
   },
   actions: {

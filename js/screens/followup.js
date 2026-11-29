@@ -3,7 +3,7 @@
 import { esc, md, mdw, norm, $$ } from '../util.js';
 import { state, findPatient } from '../store.js';
 import * as M from '../model.js';
-import { header, chip, demo, codeText, patientCard, taskRow, labGrid, devicesBlock, sec, emptyState, missingChip, nick } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, labGrid, devicesBlock, sec, emptyState, missingChip, nick, isNeo, checkBtn, taskLook } from './common.js';
 import { medsBlock, culturesBlock } from '../clinical.js';
 import { nutritionBlock } from '../nutriUI.js';
 import * as K from '../meds.js';
@@ -31,6 +31,17 @@ function dueChip(t) {
   return chip(`期限 ${mdw(t.dueDate)}`, 'a');
 }
 
+// フォローのカードの左の色（0.14.1〜）：赤＝期限切れ、青＝今日まで（期限なしも）、黄＝期限はまだ先・結果待ちだけ、緑＝全部済
+function folStatus(p) {
+  const today = M.today();
+  const open = p.tasks.filter(M.isOpen);
+  const cult = K.openCultures(p);
+  if (open.some((t) => t.dueDate && t.dueDate < today) || cult.some((c) => c.due && c.due < today)) return 'r';
+  if (open.some((t) => t.state === 'todo' && (!t.dueDate || t.dueDate <= today)) || cult.some((c) => c.due && c.due <= today)) return 'b';
+  if (open.length || cult.length) return 'a';
+  return 'ok';
+}
+
 export const followupScreen = {
   render() {
     const list = state.patients
@@ -38,11 +49,13 @@ export const followupScreen = {
       .sort((a, b) => firstDue(a) - firstDue(b));
     const cards = list
       .map((p) => {
+        const neo = isNeo();
         const tasks = p.tasks
           .filter((t) => t.group === 'followup' || M.isOpen(t))
           .map((t) => {
             const s = M.stateInfo(t);
-            return `<div class="trow" data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}"><div class="tlabel">${esc(t.label)}</div><div class="tstate row-gap">${dueChip(t)}${chip(s.text, s.tone)}</div></div>`;
+            // 新しい見た目（0.14.1〜）：左の丸で1タップで済（TODO と同じ）
+            return `<div class="trow" data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}">${neo ? checkBtn(p, 'task', `data-tid="${t.id}"`, taskLook(t)) : ''}<div class="tlabel">${esc(t.label)}</div><div class="tstate row-gap">${dueChip(t)}${chip(s.text, s.tone)}</div></div>`;
           })
           .join('');
         const cultures = (p.cultures || [])
@@ -50,9 +63,19 @@ export const followupScreen = {
           .map((c) => {
             const s = K.cultureStatus(c);
             const res = K.cultureResultLine(c);
-            return `<div class="trow" data-act="tapCulture" data-pid="${p.id}" data-cid="${c.id}"><div class="tlabel">${esc(K.cultureTitle(c))} 結果確認${res ? `<div class="muted small">${esc(res)}</div>` : ''}</div><div class="tstate row-gap">${K.cultureOpen(c) ? cultureDueChip(c) : ''}${chip(K.CULTURE_STAGES[c.stage].short, s.tone === 'r' ? 'a' : s.tone)}</div></div>`;
+            return `<div class="trow" data-act="tapCulture" data-pid="${p.id}" data-cid="${c.id}">${neo ? checkBtn(p, 'culture', `data-cid="${c.id}"`, K.cultureOpen(c) ? '' : 'on') : ''}<div class="tlabel">${esc(K.cultureTitle(c))} 結果確認${res ? `<div class="muted small">${esc(res)}</div>` : ''}</div><div class="tstate row-gap">${K.cultureOpen(c) ? cultureDueChip(c) : ''}${chip(K.CULTURE_STAGES[c.stage].short, s.tone === 'r' ? 'a' : s.tone)}</div></div>`;
           })
           .join('');
+        if (neo) {
+          const left = `${md(p.homeDate)} ${p.ending && p.ending.from === 'inpatient' ? M.endingLabel(p) : '帰宅'}`;
+          return `<div class="card fol-card st-${folStatus(p)}">
+            <div class="pt-top"><span class="pt-code">${esc(p.code)}</span><span class="bedtag">${esc(left)}</span><button class="mini pt-day-r" data-act="revealId" data-pid="${p.id}">ID を表示</button></div>
+            <div class="pt-mid"><span class="pt-name">${nick(p)}</span>${missingChip(p)}</div>
+            ${demo(p) ? `<div class="muted small">${esc(demo(p))}</div>` : ''}
+            <div class="tlist">${cultures}${tasks}</div>
+            <div class="grid2"><button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button><button class="btn3" data-act="endFollow" data-pid="${p.id}">フォローを終える</button></div>
+          </div>`;
+        }
         return `<div class="card">
           <div class="row-between"><div class="nameline"><span class="code">${esc(p.code)}</span><span class="muted">　${nick(p)}</span>${missingChip(p)}</div><button class="mini" data-act="revealId" data-pid="${p.id}">IDを表示</button></div>
           <div class="muted small">${esc([demo(p), `${md(p.homeDate)} ${p.ending && p.ending.from === 'inpatient' ? M.endingLabel(p) : '帰宅'}`].filter(Boolean).join(' ・ '))}</div>
@@ -63,7 +86,7 @@ export const followupScreen = {
       .join('');
     return `${header(`フォロー　${list.length}人`, 'メニュー')}
       ${cards || emptyState('フォローの患者はいません')}
-      <div class="muted small">タップすると、状態・期限・名前を選んで変えられます</div>
+      <div class="muted small">${isNeo() ? '左の丸で済。行をタップすると、状態・期限・名前を選んで変えられます。左の色：赤＝期限切れ・青＝今日まで・黄＝期限はまだ先' : 'タップすると、状態・期限・名前を選んで変えられます'}</div>
       <button class="btn2" data-act="idLookup">識別番号から ID を調べる</button>`;
   },
 };

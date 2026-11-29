@@ -4,7 +4,8 @@ import { esc } from '../util.js';
 import { state, savePatient } from '../store.js';
 import * as M from '../model.js';
 import { render, current, back } from '../router.js';
-import { header, emptyState, nick } from './common.js';
+import { header, emptyState, nick, chip, isNeo } from './common.js';
+import { icon } from '../icons.js';
 import { handoffItems } from '../handoff.js';
 import * as ui from '../ui.js';
 import { openPatient } from '../actions.js';
@@ -24,11 +25,26 @@ function card(p) {
   const when = p.location === 'inpatient' ? `入院${M.hospitalDay(p)}日目` : `${p.visitDate.slice(5).replace('-', '/')} 来院`;
   const sub = [who, when, `CODE ${M.CODE_STATUS[p.codeStatus] || '未確認'}`, p.ending ? M.endingLabel(p) : ''].filter(Boolean).join(' ・ ');
   const main = M.mainProblem(p);
+  const neo = isNeo();
   const secs = [
-    ['今日したこと', h.done],
-    ['介入', h.acts],
-    ['申し送ること', h.todo],
-  ].filter(([, a]) => a.length).map(([t, a]) => `<div class="ho-sec">${t}</div>${ul(a)}`).join('');
+    ['今日したこと', h.done, 'done'],
+    ['介入', h.acts, 'pen'],
+    ['申し送ること', h.todo, 'handoff'],
+  ].filter(([, a]) => a.length).map(([t, a, ic]) => `<div class="ho-sec">${neo ? `<span class="sec-t">${icon(ic)}${t}</span>` : t}</div>${ul(a)}`).join('');
+  if (neo) {
+    // 新しい見た目（0.14.1〜）：頭を患者ページと同じに（識別番号・ベッドのラベル・日数、あだ名を大きく、左に色の帯）
+    const sub2 = [who, p.ending ? M.endingLabel(p) : ''].filter(Boolean).join(' ・ ');
+    const code = p.codeStatus === 'dnar' || p.codeStatus === 'partial' ? chip(M.CODE_STATUS[p.codeStatus], 'o', 'bold') : !p.codeStatus || p.codeStatus === 'unknown' ? chip('CODE 未確認', 'a') : '<span class="tiny muted">CODE Full</span>';
+    return `<div class="card ho-card neo-ho st-${M.statusOf(p)}">
+      <button class="ho-head" data-act="hoOpen" data-pid="${p.id}">
+        <span class="pt-top"><span class="pt-code">${esc(p.code)}</span>${p.bed ? `<span class="bedtag">${esc(p.bed)}</span>` : ''}<span class="pt-day-r">${esc(when)}　›</span></span>
+        <span class="pt-mid"><span class="pt-name">${nick(p)}</span>${M.isMine(p) || p.location !== 'inpatient' ? '' : chip('担当外', 'other')}</span>
+      </button>
+      <div class="pt-sub">${sub2 ? `<span>${esc(sub2)}</span>` : ''}${main ? `<span class="main">${esc(main)}</span>` : ''}${code}</div>
+      ${secs || '<div class="muted small">今日の記録・残りはありません</div>'}
+      <div class="memo ${p.handoffMemo ? '' : 'memo-empty'}" data-act="editMemo" data-pid="${p.id}"><span class="muted small">申し送りメモ</span><div class="memo-text">${p.handoffMemo ? esc(p.handoffMemo) : '＋ 書く'}</div></div>
+    </div>`;
+  }
   return `<div class="card ho-card">
     <button class="ho-head" data-act="hoOpen" data-pid="${p.id}"><span class="code">${esc(p.code)}</span>${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}<span class="muted small">　›</span></button>
     <div class="muted">${esc(sub)}</div>
