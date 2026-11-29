@@ -1,7 +1,7 @@
 // 患者とタスクの決まりごと（画面に依存しない部分）
 
 import { uuid, ymd, dayKey, diffDays, addDays } from './util.js';
-import { openCultures, clinicalCount, endOpenMeds, todayClinical, cultureTitle, medFinalLabel } from './meds.js';
+import { openCultures, clinicalCount, endOpenMeds, todayClinical, cultureTitle, medFinalLabel, cultureOpen, cultureDue, medFinal } from './meds.js';
 import { endOpenFeeds } from './nutrition.js';
 
 // ---- ひな形（設定で編集できる。ここは最初の値） ----
@@ -601,6 +601,63 @@ export function remainingItems(p, key = dayKey()) {
   return out;
 }
 export const remainingCount = (patients) => patients.reduce((n, p) => n + remainingItems(p).length, 0);
+
+// ---- まとめて延ばす（0.12.0〜）：残りTODO のうち、延ばせるもの ----
+// 回診・今日の採血は毎日のもの、抗菌薬の最終日は延ばすと予定日数が変わるので入れない
+export const POSTPONE_TYPES = ['task', 'ic', 'device', 'culture'];
+export const postponable = (p, key = dayKey()) => remainingItems(p, key).filter((it) => POSTPONE_TYPES.includes(it.type));
+
+// 1つを until（YYYY-MM-DD）に延ばす。延ばせたら true
+export function postponeItem(p, it, until) {
+  if (it.type === 'task') {
+    const t = (p.tasks || []).find((x) => x.id === it.id);
+    if (!t) return false;
+    t.dueDate = until;
+    return true;
+  }
+  if (it.type === 'ic') { snoozeIc(p, until); return true; }
+  if (it.type === 'device') {
+    const d = (p.devices || []).find((x) => x.id === it.id);
+    if (!d) return false;
+    d.warnFrom = until;
+    return true;
+  }
+  if (it.type === 'culture') {
+    const c = (p.cultures || []).find((x) => x.id === it.id);
+    if (!c) return false;
+    c.due = until;
+    return true;
+  }
+  return false;
+}
+
+// ---- 明日の予定（0.12.0〜・残りTODO の「明日」）：明日あらたに TODO に出るもの。見るだけ ----
+// 採血の予定・日付つきのタスク（延ばしたものも）・培養の確認日・抗菌薬の最終日・明日で14日のデバイス・明日で7日の家族IC
+export function tomorrowItems(p, key = dayKey()) {
+  const t1 = addDays(key, 1);
+  const out = [];
+  if (p.location === 'inpatient' && (p.bloodDays || []).includes(t1)) out.push({ type: 'blood', label: '採血', state: '予定', tone: 'a' });
+  for (const t of p.tasks || []) {
+    if (!isOpen(t) || t.dueDate !== t1 || isDueNow(t)) continue;
+    const sub = t.group === 'admit' ? '入院の手続き' : GROUP_TITLES[t.group] || '';
+    const ordered = t.state === 'ordered' || t.state === 'resulted';
+    out.push({ type: 'task', id: t.id, label: t.label, sub, state: ordered ? 'オーダー済' : '未', tone: ordered ? 'a' : 'r' });
+  }
+  for (const c of p.cultures || []) {
+    if (cultureOpen(c) && c.due === t1 && !cultureDue(c)) out.push({ type: 'culture', id: c.id, label: `${cultureTitle(c)} 確認`, state: '確認', tone: 'r' });
+  }
+  for (const m of p.meds || []) {
+    if (medFinal(m, t1) === 'final' && !medFinal(m)) out.push({ type: 'med', id: m.id, label: `${m.name} 最終日`, state: `${m.planDays}/${m.planDays}日目`, tone: 'r' });
+  }
+  if (icWarnOn(p, t1) && !icWarn(p)) out.push({ type: 'ic', label: '家族IC', state: `前回から${icDays(p, t1)}日`, tone: 'r' });
+  if (p.location === 'inpatient') {
+    for (const d of activeDevices(p)) {
+      if (deviceWarnOn(d, t1) && !deviceWarn(d)) out.push({ type: 'device', id: d.id, label: d.type, state: `留置${deviceDay(d, t1)}日目`, tone: 'r' });
+    }
+  }
+  return out;
+}
+export const tomorrowCount = (patients, key = dayKey()) => patients.reduce((n, p) => n + tomorrowItems(p, key).length, 0);
 
 // ---- 終わり方 ----
 export function endingLabel(p) {

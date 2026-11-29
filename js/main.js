@@ -190,8 +190,9 @@ document.addEventListener('keydown', (e) => {
 function needLock() {
   return state.unlocked && Date.now() - state.lastActive > LOCK_AFTER_MS;
 }
+// 開いたまま5分さわらなかったときは、Face ID を自動では出さない（戻ってきてボタンを押す）
 setInterval(() => {
-  if (needLock()) lock();
+  if (needLock()) lock({ auto: false });
 }, 10000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {

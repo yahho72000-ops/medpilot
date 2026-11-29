@@ -27,6 +27,8 @@ export const DEFAULT_NOTIFY = {
   topic: '',
   morning: true,
   morningTime: '06:00',
+  rest: true,
+  restTime: '15:00',
   timers: { lab: 60, image: 30, ecg: 0, consult: 60, free: 0 },
   again: 30,
 };

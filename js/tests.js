@@ -5,7 +5,8 @@ import { parseLabText, groupImport, matchItem, latestValues, defaultLabItems, cc
 import { hashPin, verifyPin, createIdKeys, encryptId, openPrivate, decryptId, changePass, randomCode, CODE_CHARS } from './crypto.js';
 import { dayKey, addDays, diffDays, ymd, norm } from './util.js';
 import * as K from './meds.js';
-import { buildMorning, newTopic } from './notify.js';
+import { buildMorning, buildRest, newTopic } from './notify.js';
+import { toB64u, fromB64u, verifiedFlags } from './passkey.js';
 import * as F from './nutrition.js';
 import { handoffItems, dayStart } from './handoff.js';
 import { makePayload, sealBackup, openBackup } from './backup.js';
@@ -18,6 +19,20 @@ import * as Q from './quickline.js';
 const results = [];
 const eq = (name, got, want) => results.push({ name, ok: JSON.stringify(got) === JSON.stringify(want), got, want });
 const ok = (name, cond) => results.push({ name, ok: !!cond, got: cond, want: true });
+
+// 時計を今日の昼12時に止めて fn を動かす（日付の区切り 6時 の影響を受けないように）
+function withNoon(fn) {
+  const Real = Date;
+  const base = new Real();
+  base.setHours(12, 0, 0, 0);
+  const at = base.getTime();
+  class Noon extends Real {
+    constructor(...a) { if (a.length) super(...a); else super(at); }
+    static now() { return at; }
+  }
+  globalThis.Date = Noon;
+  try { return fn(); } finally { globalThis.Date = Real; }
+}
 
 async function run() {
   // 日付
@@ -696,6 +711,47 @@ async function run() {
   eq('セット：今のタスクから（いちばん早い日がその日）', fromTasks, [{ label: 'Xp', offset: 0, steps: 3 }, { label: '血液検査', offset: 1, steps: 3 }, { label: 'Xp', offset: 3, steps: 3 }]);
   eq('セット：短い説明', M.setSummary({ items: fromTasks }), 'その日 Xp ／ 翌日 血液検査 ／ 3日後 Xp');
   ok('バックアップに TODO のセットも入る', !!makePayload({ settings: {}, taskSets: [set1] }, []).meta.taskSets);
+
+  // ---- 0.12.0：まとめて延ばす・明日・残りのまとめ・Face ID ----
+  // 0〜6時は「今日（6時区切り）」と日付がずれるので、このかたまりの間だけ時計を今日の昼12時にする
+  withNoon(() => {
+  const NK = dayKey();
+  const N1 = addDays(NK, 1);
+  const pz = M.newPatient({ code: 'Z1', location: 'inpatient', ward: '4E', admitDate: addDays(ymd(), -20) }, M.DEFAULT_TEMPLATES);
+  M.addPlanItems(pz, [{ label: 'CT', steps: 3, dates: null }], NK);
+  pz.devices = [{ id: 'd1', type: 'CV', insertedDate: addDays(ymd(), -20) }];
+  pz.cultures = [{ id: 'c1', specimen: '血液', stage: 'submitted', submitted: addDays(ymd(), -3), due: ymd() }];
+  pz.meds = [{ id: 'm1', name: 'CTRX', cat: 'abx', start: addDays(ymd(), -6), planDays: 7 }];
+  eq('延ばす：残りTODO の中身', M.remainingItems(pz).map((x) => x.type), ['daily', 'daily', 'task', 'culture', 'med', 'ic', 'device']);
+  eq('延ばす：延ばせるのはタスク・培養・家族IC・デバイスだけ', M.postponable(pz).map((x) => x.type), ['task', 'culture', 'ic', 'device']);
+  for (const it of M.postponable(pz)) M.postponeItem(pz, it, N1);
+  eq('延ばす：延ばすと今日の残りから消える（回診・採血・抗菌薬は残る）', M.remainingItems(pz).map((x) => x.type), ['daily', 'daily', 'med']);
+  eq('延ばす：延ばしたものは「明日」に出る', M.tomorrowItems(pz).map((x) => [x.type, x.label]), [['task', 'CT'], ['culture', '血液培養 確認'], ['ic', '家族IC'], ['device', 'CV']]);
+  const pt = M.newPatient({ code: 'Z2', location: 'inpatient', ward: '4E', admitDate: addDays(ymd(), -6) }, M.DEFAULT_TEMPLATES);
+  pt.bloodDays = [N1, addDays(NK, 2)];
+  M.addPlanItems(pt, [{ label: 'Xp', steps: 3, dates: [N1, addDays(NK, 3)] }], NK);
+  pt.devices = [{ id: 'd2', type: '尿カテ', insertedDate: addDays(ymd(), -12) }, { id: 'd3', type: 'Aライン', insertedDate: addDays(ymd(), -3) }];
+  pt.meds = [{ id: 'm2', name: 'MEPM', cat: 'abx', start: addDays(ymd(), -5), planDays: 7 }];
+  eq('明日：採血・日付つきタスク・抗菌薬の最終日・明日で7日の IC・明日で14日のデバイス', M.tomorrowItems(pt).map((x) => [x.type, x.label, x.state]), [['blood', '採血', '予定'], ['task', 'Xp', 'オーダー済'], ['med', 'MEPM 最終日', '7/7日目'], ['ic', '家族IC', '前回から7日'], ['device', '尿カテ', '留置14日目']]);
+  eq('明日：今日もう出ているものは出さない', M.tomorrowItems(pz).some((x) => x.type === 'med'), false);
+  eq('明日：数', M.tomorrowCount([pz, pt]), 9);
+  const r1 = M.newPatient({ code: 'R1', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
+  M.addPlanItems(r1, [{ label: 'CT', steps: 3, dates: null }, { label: 'MRI', steps: 3, dates: null }], NK);
+  M.setState(r1.tasks.find((t) => t.label === 'MRI'), 'ordered');
+  const r2 = M.newPatient({ code: 'R2', location: 'inpatient', ward: '4E', admitDate: ymd(), mine: false }, M.DEFAULT_TEMPLATES);
+  M.addPlanItems(r2, [{ label: 'Xp', steps: 3, dates: null }], NK);
+  const er1 = M.newPatient({ code: 'E1', location: 'er' }, M.DEFAULT_TEMPLATES);
+  eq('残りのまとめ：入院患者全員（担当外も）と結果待ち。救急外来は入れない', buildRest([r1, r2, er1], NK).message, '残り 5件（担当 3・担当外 2）\n・R1：回診・採血 未確認・CT\n\n担当外\n・R2：採血 未確認・Xp\n\n結果待ち（1）\n・R1：MRI');
+  eq('残りのまとめ：全部終わっていれば「おつかれさま」', buildRest([er1], NK, '17:30'), { title: 'MedPilot 残りのまとめ 17:30', message: '残りの TODO はありません。おつかれさま！' });
+  ok('時計：このかたまりの中は昼12時', new Date().getHours() === 12 && dayKey() === ymd());
+  });
+  const pkBytes = new Uint8Array([0, 1, 2, 250, 251, 252, 253, 254, 255]);
+  eq('Face ID：鍵の id の書き方（行って戻る）', [...fromB64u(toB64u(pkBytes))], [...pkBytes]);
+  const pkAd = new Uint8Array(37);
+  pkAd[32] = 0x05;
+  const pkAd2 = new Uint8Array(37);
+  pkAd2[32] = 0x01;
+  eq('Face ID：本人確認（UV）した答えだけ通す', [verifiedFlags(pkAd.buffer), verifiedFlags(pkAd2.buffer), verifiedFlags(new ArrayBuffer(10))], [true, false, false]);
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

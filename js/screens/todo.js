@@ -2,7 +2,7 @@
 // 左の丸を押すと1タップで済・次の段階へ。行をタップすると、患者ページと同じ選択肢がその場で出る。
 // カードの「＋」で、患者ページを開かずにタスクを足せる。全部終わったら「おつかれさま！」
 
-import { esc } from '../util.js';
+import { esc, mdw, addDays, dayKey } from '../util.js';
 import { state, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { render, current } from '../router.js';
@@ -44,16 +44,35 @@ function itemRow(p, it) {
   return `<div class="trow" ${ACT[it.type](it)} data-pid="${p.id}">${itemCheck(p, it)}<div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div><div class="tstate">${chip(it.state, it.tone)}</div></div>`;
 }
 
-export function todoView(list, sub = (p) => '', { doneText = '残りの TODO はありません。', note = '' } = {}) {
+// postpone：入院の担当TODO・担当外TODO だけ、いちばん下に「まとめて延ばす」（0.12.0〜）
+export function todoView(list, sub = (p) => '', { doneText = '残りの TODO はありません。', note = '', postpone = '' } = {}) {
   const cards = list.map((p) => ({ p, items: M.remainingItems(p) })).filter((x) => x.items.length);
   if (!cards.length) {
     return `<div class="card done-card"><div class="done-title">おつかれさま！</div><div class="muted">${esc(doneText)}</div></div>`;
   }
+  const canPostpone = postpone && cards.some(({ p }) => M.postponable(p).length);
   return `${cards.map(({ p, items }) => `<div class="card todo-card">
       <div class="todo-top"><button class="todo-head" data-act="openPatient" data-id="${p.id}"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span><span class="muted small todo-sub">${esc(sub(p))}　›</span></button><button class="mini todo-add" data-act="addTask" data-pid="${p.id}" aria-label="${esc(p.code)} にタスクを足す">＋</button></div>
       <div class="tlist">${items.map((it) => itemRow(p, it)).join('')}</div>
     </div>`).join('')}
+    ${canPostpone ? `<button class="btn2" data-act="bulkSnooze" data-scope="${postpone}">まとめて延ばす（今日やらなくていいもの）</button>` : ''}
     <div class="muted small center">左の丸で済。結果待ち（オーダー済）と明日以降の予定は出しません${note ? `<br>${esc(note)}` : ''}</div>`;
+}
+
+// ---- 今日｜明日（0.12.0〜・入院の担当TODO・担当外TODO） ----
+export function dayToggle(day, tomorrowN) {
+  return `<div class="seg dayseg"><button class="${day === 'today' ? 'on' : ''}" data-act="todoDay" data-v="today">今日</button><button class="${day === 'tomorrow' ? 'on' : ''}" data-act="todoDay" data-v="tomorrow">明日 ${mdw(addDays(dayKey(), 1))}${tomorrowN ? `　${tomorrowN}` : ''}</button></div>`;
+}
+
+// 明日の予定：見るだけ。行を押すと患者ページへ
+export function tomorrowView(list, sub = (p) => '') {
+  const cards = list.map((p) => ({ p, items: M.tomorrowItems(p) })).filter((x) => x.items.length);
+  if (!cards.length) return '<div class="card done-card"><div class="muted">明日あらたに出る予定はありません。</div></div>';
+  return `${cards.map(({ p, items }) => `<div class="card todo-card">
+      <button class="todo-head" data-act="openPatient" data-id="${p.id}"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span><span class="muted small todo-sub">${esc(sub(p))}　›</span></button>
+      <div class="tlist">${items.map((it) => `<button class="trow tm-row" data-act="openPatient" data-id="${p.id}"><span class="tm-dot" aria-hidden="true"></span><div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div><div class="tstate">${chip(it.state, it.tone)}</div></button>`).join('')}</div>
+    </div>`).join('')}
+    <div class="muted small center">明日あらたに TODO に出るものです（見るだけ。押すと患者ページへ）。回診は全員なので出しません</div>`;
 }
 
 // 「患者」と「残りTODO」を切り替える（右から／左から少し動かす）。見ていたタブは覚えておく

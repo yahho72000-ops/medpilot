@@ -6,7 +6,8 @@ import * as M from '../model.js';
 import { go, render, current } from '../router.js';
 import { header, sec } from './common.js';
 import { TEMPLATES } from './summary.js';
-import { changePass, createIdKeys } from '../crypto.js';
+import { changePass, createIdKeys, verifyPin } from '../crypto.js';
+import { platformAvailable, createPasskey, randomB64u } from '../passkey.js';
 import { seedDemo } from '../demo.js';
 import * as ui from '../ui.js';
 import * as N from '../notify.js';
@@ -15,7 +16,7 @@ import * as F from '../nutrition.js';
 import { backupDays } from '../backup.js';
 import { TASK_NAME_NOTE } from '../actions.js';
 
-export const APP_VERSION = '0.11.0';
+export const APP_VERSION = '0.12.0';
 
 const seg = (act, cur, opts) =>
   `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -42,6 +43,7 @@ export const settingsScreen = {
       ${sec('セキュリティ')}
       <div class="card kvlist">
         ${row('changePin', 'PIN を変える')}
+        ${row('faceIdSetting', 'Face ID で開く', state.meta.security.passkey ? 'オン ›' : 'オフ ›')}
         ${row('changePassphrase', state.meta.idKeys ? '合言葉を変える' : '合言葉を設定する')}
         ${row('lockNow', '今すぐロック')}
       </div>
@@ -87,6 +89,61 @@ export const settingsScreen = {
     async setTheme(ds) { state.meta.settings.theme = ds.v; await saveMeta('settings'); applyLook(); render(); },
     async setFont(ds) { state.meta.settings.font = ds.v; await saveMeta('settings'); applyLook(); render(); },
     changePin() { go('setup', { step: 'oldpin', mode: 'change' }); },
+    // ---- Face ID で開く（0.12.0〜） ----
+    async faceIdSetting() {
+      const sec = state.meta.security;
+      if (sec.passkey) {
+        const v = await ui.choose('Face ID で開くのをやめますか？', 'PIN だけで開くようになります。iPhone の「パスワード」アプリに MedPilot の鍵が残りますが、消しても消さなくても大丈夫です。', [{ v: 'off', label: 'やめる', tone: 'danger' }]);
+        if (v !== 'off') return;
+        sec.passkey = null;
+        await saveMeta('security');
+        render();
+        return ui.toast('Face ID で開くのをやめました');
+      }
+      if (!(await platformAvailable())) {
+        return ui.choose('Face ID が使えません', 'この画面（ブラウザ）からは Face ID を使えませんでした。iPhone の 設定 →「Face ID とパスコード」で Face ID がオンになっているか確かめてください。', []);
+      }
+      const go1 = await ui.choose('Face ID で開くようにしますか？', `<div class="stack small">
+          <div>・顔で開けないときは、<b>iPhone のパスコードでも開けます</b>（iPhone の決まりで止められません）。iPhone のパスコードを知っている人は MedPilot も開けます。</div>
+          <div>・PIN もそのまま使えます。PIN を10回間違えたら全部消えるのも今のままです（顔の失敗は数えません）。</div>
+          <div>・顔で開くための鍵（パスキー）が iPhone の「パスワード」に入ります。iCloud キーチェーンを使っていると iCloud にも入りますが、名前は「MedPilot」だけで、患者の情報は入りません。</div>
+        </div>`, [{ v: 'go', label: '次へ（PIN を入れる）', tone: 'btn' }]);
+      if (go1 !== 'go') return;
+      const pin = await ui.custom(`<div class="sheet-title">今の PIN を入れてください</div>
+        <input id="fid-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-label="PIN">
+        <div class="err" id="fid-err"></div>
+        <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="fidPinOk">次へ</button></div>`);
+      if (!pin) return;
+      if (!(await verifyPin(pin, sec.pin))) return ui.toast('PIN が違います');
+      sec.passkeyUser = sec.passkeyUser || randomB64u(16);
+      await saveMeta('security');
+      // iPhone は「押した直後」でないと Face ID の画面を出さないので、もう1回押してもらう
+      const r = await ui.custom(`<div class="sheet-title">Face ID を登録する</div>
+        <div class="muted small">下のボタンを押すと、iPhone の画面が出ます。「続ける」を押して、顔を読ませてください。</div>
+        <div class="err" id="fid-err"></div>
+        <button class="btn" data-act="fidCreate">Face ID を登録する</button>
+        <button class="btn3" data-act="sheetCancel">やめる</button>`);
+      if (!r || !r.id) return;
+      sec.passkey = { id: r.id, at: Date.now() };
+      await saveMeta('security');
+      render();
+      ui.toast('Face ID で開けるようにしました。「今すぐロック」で試せます');
+    },
+    fidPinOk() {
+      const v = ($('#fid-pin') || {}).value || '';
+      if (!/^\d{6}$/.test(v)) { $('#fid-err').textContent = '6桁の数字を入れてください'; return; }
+      ui.resolveSheet(v);
+    },
+    fidCreate(ds, el) {
+      if (el) el.disabled = true;
+      return createPasskey(state.meta.security.passkeyUser)
+        .then((id) => ui.resolveSheet({ id }))
+        .catch((e) => {
+          if (el) el.disabled = false;
+          const err = $('#fid-err');
+          if (err) err.textContent = e && e.name === 'NotAllowedError' ? '登録しませんでした（やめた・時間切れ）。もう一度押せます。' : `登録できませんでした：${(e && e.message) || e}`;
+        });
+    },
     async changePassphrase() {
       const has = !!state.meta.idKeys;
       const r = await ui.custom(`<div class="sheet-title">${has ? '合言葉を変える' : '合言葉を設定する'}</div>
@@ -413,6 +470,12 @@ export const notifySettingsScreen = {
         <label class="lbl" for="nt-time">時刻</label><input id="nt-time" type="time" value="${esc(n.morningTime)}">
         <div class="muted small">回診の人数・今日の予定・IC 7日超・デバイス 14日超をお知らせします。アプリで何か変えるたびに中身を新しくします。予約できるのは3日先までなので、3日以上アプリを開かないと止まります。</div>
       </div>
+      ${sec('残りのまとめ')}
+      <div class="card stack">
+        ${seg('setRest', n.rest ? 'on' : 'off', [['on', '送る'], ['off', '送らない']])}
+        <label class="lbl" for="nt-rest">時刻</label><input id="nt-rest" type="time" value="${esc(n.restTime || '15:00')}">
+        <div class="muted small">入院患者全員（担当・担当外）の残りTODO と、結果待ち（オーダー済）のものを識別番号ごとにお知らせします。全部終わっていれば「おつかれさま！」と届きます。その日（朝6時より後）に MedPilot を開いた日だけ届きます。</div>
+      </div>
       ${sec('タイマー（オーダー済・依頼済にしたとき）')}
       <div class="card stack">${timers}
         <div class="lbl">まだ確認していなければ、もう一度</div>${seg('setAgain', String(n.again || 0), [['0', 'しない'], ['30', '30分後']])}
@@ -427,6 +490,13 @@ export const notifySettingsScreen = {
       state.meta.settings.notify.morningTime = t.value;
       await saveNotify();
       ui.toast(`朝のまとめ：${t.value}`);
+    });
+    const r = document.getElementById('nt-rest');
+    if (r) r.addEventListener('change', async () => {
+      if (!/^\d{2}:\d{2}$/.test(r.value)) return;
+      state.meta.settings.notify.restTime = r.value;
+      await saveNotify();
+      ui.toast(`残りのまとめ：${r.value}`);
     });
   },
   actions: {
@@ -463,6 +533,11 @@ export const notifySettingsScreen = {
     },
     async setMorning(ds) {
       state.meta.settings.notify.morning = ds.v === 'on';
+      await saveNotify();
+      render();
+    },
+    async setRest(ds) {
+      state.meta.settings.notify.rest = ds.v === 'on';
       await saveNotify();
       render();
     },

@@ -10,7 +10,7 @@ import * as ui from '../ui.js';
 import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../clinical.js';
 import { nutritionBlock, memoRow } from '../nutriUI.js';
 import { summaryBlock, summaryButton } from './summary.js';
-import { listTabs, todoView, viewActionsFor, initialView } from './todo.js';
+import { listTabs, todoView, viewActionsFor, initialView, dayToggle, tomorrowView } from './todo.js';
 import { canMakeSet } from '../actions.js';
 
 function rowChips(p) {
@@ -77,9 +77,15 @@ export const inListScreen = {
     const sub = (p) => `入院${M.hospitalDay(p)}日目`;
     const tabs = [['list', '患者'], ['todo', `担当TODO ${M.remainingCount(mine)}`], ['other', `担当外TODO ${M.remainingCount(others)}`]];
     let body;
-    if (view === 'todo') body = todoView(M.sortInpatients(mine, mode), sub, { doneText: '担当の残りの TODO はありません。' });
-    else if (view === 'other') body = todoView(M.sortInpatients(others, mode), sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）' });
-    else body = `${all.length ? `${filters}<div class="grid3 bulk-btns"><button class="btn3" data-act="pickMine">担当を選ぶ</button><button class="btn3" data-act="bulkTodo" data-where="in">まとめてTODO</button><button class="btn3" data-act="bulkVisit">回診まとめて済</button></div>` : ''}<div class="chips-row">${sorts}</div>
+    // 担当TODO・担当外TODO の上に「今日｜明日」（0.12.0〜）。開き直すといつも今日
+    const day = params.day === 'tomorrow' ? 'tomorrow' : 'today';
+    if (view === 'todo' || view === 'other') {
+      const who = M.sortInpatients(view === 'todo' ? mine : others, mode);
+      const toggle = dayToggle(day, M.tomorrowCount(who));
+      if (day === 'tomorrow') body = `${toggle}${tomorrowView(who, sub)}`;
+      else if (view === 'todo') body = `${toggle}${todoView(who, sub, { doneText: '担当の残りの TODO はありません。', postpone: 'mine' })}`;
+      else body = `${toggle}${todoView(who, sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）', postpone: 'other' })}`;
+    } else body = `${all.length ? `${filters}<div class="grid3 bulk-btns"><button class="btn3" data-act="pickMine">担当を選ぶ</button><button class="btn3" data-act="bulkTodo" data-where="in">まとめてTODO</button><button class="btn3" data-act="bulkVisit">回診まとめて済</button></div>` : ''}<div class="chips-row">${sorts}</div>
       <div class="lrows">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
     return `${header(`入院患者　${all.length}人`, 'メニュー')}
       ${all.length ? listTabs(view, tabs) : ''}
@@ -89,6 +95,10 @@ export const inListScreen = {
   },
   actions: {
     ...viewActionsFor(IN_VIEWS),
+    todoDay(ds) {
+      current().params.day = ds.v === 'tomorrow' ? 'tomorrow' : 'today';
+      render();
+    },
     async inFilter(ds) {
       state.meta.settings.inFilter = ds.v;
       await saveMeta('settings');

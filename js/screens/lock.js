@@ -6,6 +6,7 @@ import { go, render, getStack, setStack, current } from '../router.js';
 import { hashPin, verifyPin, createIdKeys } from '../crypto.js';
 import * as ui from '../ui.js';
 import { scheduleMorning, flush, cancelEverything } from '../notify.js';
+import { passkeySupported, checkPasskey } from '../passkey.js';
 
 const PIN_LEN = 6;
 let buf = '';
@@ -26,13 +27,44 @@ function dots() {
   return s + '</div>';
 }
 
-function pinPage(title, sub) {
-  return `<div class="pinpage"><div class="brand big-brand">MedPilot</div><div class="pin-title">${esc(title)}</div>${sub ? `<div class="muted small center">${esc(sub)}</div>` : ''}${dots()}<div class="err center">${esc(msg)}</div>${keypad()}</div>`;
+function pinPage(title, sub, extra = '') {
+  return `<div class="pinpage"><div class="brand big-brand">MedPilot</div>${extra}<div class="pin-title">${esc(title)}</div>${sub ? `<div class="muted small center">${esc(sub)}</div>` : ''}${dots()}<div class="err center">${esc(msg)}</div>${keypad()}</div>`;
 }
 
-export function lock() {
+// ---- Face ID で開く（0.12.0〜） ----
+const faceOn = () => !!(state.meta.security && state.meta.security.passkey && passkeySupported());
+let autoTried = false;
+let faceBusy = false; // 顔を読んでいる間も PIN は押せる（PIN の busy とは別）
+
+async function tryFace(auto) {
+  if (faceBusy || state.unlocked) return;
+  faceBusy = true;
+  let ok = false;
+  let err = null;
+  try {
+    ok = await checkPasskey(state.meta.security.passkey.id);
+  } catch (e) {
+    err = e;
+  }
+  faceBusy = false;
+  if (state.unlocked || current().name !== 'lock') return;
+  if (ok) {
+    state.meta.security.pinFails = 0;
+    await saveMeta('security');
+    msg = '';
+    unlock();
+    return;
+  }
+  // 自分でやめたとき・自動で出せなかったときは何も言わない
+  if (auto || (err && err.name === 'NotAllowedError')) return;
+  msg = 'Face ID で開けませんでした。PIN を入れてください';
+  render();
+}
+
+export function lock({ auto = true } = {}) {
   if (!state.unlocked && getStack().length && getStack()[getStack().length - 1].name === 'lock') return;
   state.unlocked = false;
+  autoTried = !auto;
   const st = getStack();
   savedStack = st.length && st[st.length - 1].name !== 'lock' && st[st.length - 1].name !== 'setup' ? st : savedStack;
   buf = '';
@@ -57,9 +89,19 @@ export const lockScreen = {
   render() {
     const fails = state.meta.security.pinFails || 0;
     const sub = fails ? `あと ${10 - fails} 回間違えると、すべてのデータが消えます` : '';
-    return pinPage('PIN を入力', sub);
+    const face = faceOn() ? '<button class="btn faceid" data-act="faceUnlock">Face ID で開く</button>' : '';
+    return pinPage(face ? 'または PIN を入力' : 'PIN を入力', sub, face);
+  },
+  // 開いたときに1回だけ、自動で顔を読む（iPhone が許さないときは、ボタンを押してもらう）
+  mount() {
+    if (!faceOn() || autoTried || document.visibilityState !== 'visible') return;
+    autoTried = true;
+    setTimeout(() => tryFace(true), 250);
   },
   actions: {
+    faceUnlock() {
+      return tryFace(false);
+    },
     async key(ds) {
       if (busy) return;
       if (!press(ds.k)) return;

@@ -433,3 +433,11 @@ body.private #privacy { display: flex; }
 .ql-item .mini { margin-left: 0; }
 .ql-rules { gap: 8px; }
 .ql-rules code { font-family: inherit; background: var(--card2); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+/* 今日｜明日・まとめて延ばす・Face ID（0.12.0） */
+.seg.dayseg { padding: 0; background: transparent; border: none; gap: 8px; }
+.seg.dayseg button { min-height: 34px; font-size: .85rem; border: 1px solid var(--line2); border-radius: 999px; }
+.seg.dayseg button.on { background: var(--card2); color: var(--text); border-color: var(--text); }
+.tm-row { width: 100%; background: none; border: none; border-bottom: 1px solid var(--line); color: var(--text); text-align: left; font-size: inherit; }
+.tm-dot { flex: 0 0 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; }
+.tm-dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--sub); }
+.btn.faceid { width: 100%; max-width: 320px; margin: 0 auto; }

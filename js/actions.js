@@ -887,6 +887,45 @@ export const patientActions = {
     });
   },
 
+  // ---- まとめて延ばす（0.12.0〜・入院の担当TODO／担当外TODO のいちばん下） ----
+  // チェックしたもの → 延ばす日（1・3・7日後かカレンダー）。元に戻すは1回で全部
+  async bulkSnooze(ds) {
+    const all = M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), state.meta.settings.inpatientSort || 'days');
+    const who = all.filter((p) => (ds.scope === 'other' ? !M.isMine(p) : M.isMine(p)));
+    const groups = who.map((p) => ({ p, items: M.postponable(p) })).filter((g) => g.items.length);
+    if (!groups.length) return ui.toast('延ばせるものがありません');
+    const body = groups.map(({ p, items }, gi) => `<div class="ck-head">${esc(p.code)}${p.bed ? `　${esc(p.bed)}` : ''}　${p.nickname ? esc(p.nickname) : 'あだ名なし'}</div>
+      ${items.map((it, i) => `<label class="ck-row"><input type="checkbox" data-sz="${gi}:${i}"><span class="ck-body"><span>${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</span><span class="muted small">${esc(it.state)}</span></span></label>`).join('')}`).join('');
+    const picked = await ui.custom(`<div class="sheet-title">まとめて延ばす</div>
+      <div class="muted small">今日やらなくていいものにチェックを入れて「次へ」を押してください。回診・今日の採血・抗菌薬の最終日は、ここでは延ばせません。</div>
+      <div class="chips-row"><button class="pill" data-act="szAll" data-v="all">全部</button><button class="pill" data-act="szAll" data-v="none">全部外す</button></div>
+      <div class="ck-list mine-list">${body}</div>
+      <div class="err" id="sz-err"></div>
+      <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="szOk">次へ</button></div>`);
+    if (!picked) return;
+    const chosen = picked.map((k) => { const [gi, i] = k.split(':').map(Number); return { p: groups[gi].p, it: groups[gi].items[i] }; });
+    const until = await snoozeSheet(`${chosen.length}件`, '選んだ日の TODO に回ります（それまでは「予定」や「明日」に出ます）');
+    if (!until) return;
+    const ps = [...new Set(chosen.map((x) => x.p))];
+    const snaps = ps.map((p) => [p, JSON.parse(JSON.stringify({ tasks: p.tasks || [], icSnooze: p.icSnooze || null, devices: p.devices || [], cultures: p.cultures || [] }))]);
+    let n = 0;
+    for (const { p, it } of chosen) if (M.postponeItem(p, it, until)) n++;
+    for (const p of ps) await savePatient(p);
+    render();
+    ui.toast(`${n}件を ${mdw(until)} に延ばしました`, async () => {
+      for (const [p, s] of snaps) { p.tasks = s.tasks; p.icSnooze = s.icSnooze; p.devices = s.devices; p.cultures = s.cultures; await savePatient(p); }
+      render();
+    });
+  },
+  szAll(ds) {
+    for (const x of $$('input[data-sz]')) x.checked = ds.v === 'all';
+  },
+  szOk() {
+    const v = $$('input[data-sz]').filter((x) => x.checked).map((x) => x.dataset.sz);
+    if (!v.length) { $('#sz-err').textContent = '1つ以上選んでください'; return; }
+    ui.resolveSheet(v);
+  },
+
   // ---- 今のタスクをセットにする（入院患者のページから） ----
   async makeSet(ds) {
     const p = P(ds);

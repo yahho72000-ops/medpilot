@@ -3,7 +3,7 @@
 // （あだ名・ベッド・年代・性別・病名・ID は出さない）
 
 import { state, saveMeta } from './store.js';
-import { ymd, addDays, parseYmd, diffDays, mdw } from './util.js';
+import { ymd, addDays, parseYmd, diffDays, mdw, dayKey } from './util.js';
 import * as M from './model.js';
 import { cultureOpen, cultureTitle, medFinal, medDay } from './meds.js';
 
@@ -187,7 +187,47 @@ export function buildMorning(patients, day) {
   return { title: `MedPilot 朝のまとめ ${mdw(day)}`, message };
 }
 
+// ---- 残りのまとめ（0.12.0〜）：決めた時刻（最初は15時）に、入院患者全員の残りTODO と結果待ち ----
+// 中身は識別番号・タスク名・薬やデバイスの名前・検体だけ（朝のまとめと同じ）
+function restLabel(it) {
+  if (it.type === 'daily' && it.f === 'visit') return '回診';
+  if (it.type === 'daily' && it.f === 'blood') return it.state === M.BLOOD.unknown.text ? '採血 未確認' : '採血 確認';
+  if (it.type === 'device') return `${it.label} ${it.state}`;
+  if (it.type === 'task' && it.state === '期限切れ') return `${it.label}（期限切れ）`;
+  return it.label;
+}
+const waitingTasks = (p, day) => (p.tasks || []).filter((t) => (t.state === 'ordered' || t.state === 'resulted') && (!t.dueDate || t.dueDate <= day));
+
+export function buildRest(patients, day, time = '15:00') {
+  const sort = (state.meta.settings && state.meta.settings.inpatientSort) || 'days';
+  const inp = M.sortInpatients(patients.filter((p) => p.location === 'inpatient'), sort);
+  const lineOf = (p, labels) => `・${p.code}：${labels.join('・')}`;
+  const rest = (list) => list.map((p) => [p, M.remainingItems(p, day).map(restLabel)]).filter(([, l]) => l.length);
+  const mine = rest(inp.filter(M.isMine));
+  const other = rest(inp.filter((p) => !M.isMine(p)));
+  const wait = inp.map((p) => [p, waitingTasks(p, day).map((t) => t.label)]).filter(([, l]) => l.length);
+  const count = (rows) => rows.reduce((n, [, l]) => n + l.length, 0);
+  const nMine = count(mine);
+  const nOther = count(other);
+  const lines = [];
+  if (!nMine && !nOther) lines.push(wait.length ? '残りの TODO はありません。' : '残りの TODO はありません。おつかれさま！');
+  else {
+    lines.push(`残り ${nMine + nOther}件${nOther ? `（担当 ${nMine}・担当外 ${nOther}）` : ''}`);
+    if (mine.length) lines.push(...mine.map(([p, l]) => lineOf(p, l)));
+    if (other.length) lines.push('', '担当外', ...other.map(([p, l]) => lineOf(p, l)));
+  }
+  if (wait.length) lines.push('', `結果待ち（${count(wait)}）`, ...wait.map(([p, l]) => lineOf(p, l)));
+  let message = lines.join('\n');
+  const enc = new TextEncoder();
+  while (enc.encode(message).length > 3800 && lines.length > 3) {
+    lines.splice(lines.length - 2, 1);
+    message = `${lines.join('\n')}\n…（続きは MedPilot で）`;
+  }
+  return { title: `MedPilot 残りのまとめ ${time}`, message };
+}
+
 // 3日先までの朝のまとめを予約する。中身が変わったものだけ送り直す
+// 残りのまとめは、その日（朝6時より後）に MedPilot を開いた日だけ、その日の分を予約する
 export async function scheduleMorning(now = Date.now()) {
   if (state.demo || !cfg().topic) return;
   const c = cfg();
@@ -204,6 +244,15 @@ export async function scheduleMorning(now = Date.now()) {
       wanted.set(`m-${day.replace(/-/g, '')}`, { at, ...buildMorning(state.patients, day) });
     }
   }
+  const day = dayKey(new Date(now));
+  if (c.on && c.rest && day === ymd(new Date(now))) {
+    const time = /^\d{2}:\d{2}$/.test(c.restTime || '') ? c.restTime : '15:00';
+    const [hh, mm] = time.split(':').map(Number);
+    const dt = parseYmd(day);
+    dt.setHours(hh, mm, 0, 0);
+    const at = dt.getTime();
+    if (at > now + 60000) wanted.set(`r-${day.replace(/-/g, '')}`, { at, ...buildRest(state.patients, day, time) });
+  }
   let dirty = false;
   for (const [seq, msg] of wanted) {
     const key = JSON.stringify(msg);
@@ -214,8 +263,8 @@ export async function scheduleMorning(now = Date.now()) {
   }
   for (const seq of Object.keys(sent)) {
     if (wanted.has(seq)) continue;
-    // まだ届いていない予約だけ取り消す（届いたものは消さない）
-    if (sent[seq].at > now + 30000) await cancel(seq);
+    // まだ届いていない予約だけ取り消す（届いたもの・届く直前のものは消さない）
+    if (sent[seq].at > now + 90000) await cancel(seq);
     delete sent[seq];
     dirty = true;
   }
