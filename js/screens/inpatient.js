@@ -296,7 +296,7 @@ export const inPatientScreen = {
       ${admitOpen ? `${sec(`入院の手続き（残り${admitOpen}）`)}<div class="tlist">${admitTasks.map((t) => taskRow(p, t)).join('')}</div>` : ''}
       ${sec('今日のタスク（朝6時にリセット）')}
       <div class="tlist">${dailyRows(p)}${clinicalTodayRows(p)}${todayTasks.map((t) => taskRow(p, t)).join('')}</div>
-      ${plans.length ? `<div class="future">${plans.map((g) => `<div class="frow" data-act="tapPlanGroup" data-pid="${p.id}" data-k="${esc(g.key)}" ${g.blood ? 'data-blood="1"' : ''}>予定　${esc(g.label)}　${g.dates.map((d) => (g.dates.length === 1 ? mdw(d) : md(d))).join('・')}</div>`).join('')}</div>` : ''}
+      ${plans.length ? `<div class="future">${plans.map((g) => `<div class="frow" data-act="tapPlanGroup" data-lp="lpPlan" data-pid="${p.id}" data-k="${esc(g.key)}" ${g.blood ? 'data-blood="1"' : ''}>予定　${esc(g.label)}　${g.dates.map((d) => (g.dates.length === 1 ? mdw(d) : md(d))).join('・')}</div>`).join('')}</div>` : ''}
       <button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button>
       ${canMakeSet(p) ? `<div class="right-row"><button class="mini" data-act="makeSet" data-pid="${p.id}">今のタスクをセットにする</button></div>` : ''}
       ${p.ending ? '' : `<button class="btn3" data-act="inEnd" data-pid="${p.id}">終わり方を選ぶ（退院・転院・転科・死亡）</button>`}

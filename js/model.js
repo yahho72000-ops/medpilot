@@ -1,7 +1,7 @@
 // 患者とタスクの決まりごと（画面に依存しない部分）
 
 import { uuid, ymd, dayKey, diffDays, addDays } from './util.js';
-import { openCultures, clinicalCount, endOpenMeds, todayClinical, cultureTitle, medFinalLabel, cultureOpen, cultureDue, medFinal } from './meds.js';
+import { openCultures, clinicalCount, endOpenMeds, todayClinical, cultureTitle, medFinalLabel, cultureOpen, cultureDue, medFinal, endMed } from './meds.js';
 import { endOpenFeeds } from './nutrition.js';
 
 // ---- ひな形（設定で編集できる。ここは最初の値） ----
@@ -601,6 +601,68 @@ export function remainingItems(p, key = dayKey()) {
   return out;
 }
 export const remainingCount = (patients) => patients.reduce((n, p) => n + remainingItems(p).length, 0);
+
+// TODO のカードの中の並び（0.15.0〜）：赤（期限切れ・警告）を上に。ほかは今までの順のまま
+export const redFirst = (items) => items.map((it, i) => [it, i]).sort((a, b) => (a[0].tone === 'r' ? 0 : 1) - (b[0].tone === 'r' ? 0 : 1) || a[1] - b[1]).map(([it]) => it);
+
+// ---- 全部済（0.15.0〜・TODO の患者カードのボタン） ----
+// 今日の残りのうち、1タップで済にできるものを全部済にする。{ done, left } を返す
+// タスク → 済（3段階は確認済）、回診 → 済、採血 あり（確認未）→ 確認済、家族IC → 今日した、抗菌薬の最終日 → 今日で終了
+// 残すもの：採血 未確認・培養・デバイス・予定日数を過ぎた抗菌薬（1つに決められないので、選んでもらう）
+export const canMarkDone = (p, it, key = dayKey()) => it.type === 'task' || it.type === 'ic'
+  || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key).blood === 'yes'))
+  || (it.type === 'med' && (p.meds || []).some((m) => m.id === it.id && medFinal(m) === 'final'));
+export function markAllDone(p, key = dayKey()) {
+  let done = 0;
+  let left = 0;
+  for (const it of remainingItems(p, key)) {
+    if (!canMarkDone(p, it, key)) { left++; continue; }
+    if (it.type === 'task') {
+      const t = (p.tasks || []).find((x) => x.id === it.id);
+      if (!t) continue;
+      setState(t, 'done');
+      if (t.kind === 'ic') p.lastICDate = ymd();
+      done++;
+    } else if (it.type === 'daily' && it.f === 'visit') {
+      dailySet(p, 'visit', 'done', key);
+      done++;
+    } else if (it.type === 'daily') {
+      dailySet(p, 'blood', 'done', key);
+      done++;
+    } else if (it.type === 'ic') {
+      p.lastICDate = ymd();
+      done++;
+    } else if (it.type === 'med') {
+      endMed((p.meds || []).find((x) => x.id === it.id), ymd());
+      done++;
+    }
+  }
+  return { done, left };
+}
+
+// ---- 今日済んだもの（0.15.0〜・TODO の画面のいちばん下。畳んで出す） ----
+// 朝6時から済ませたもの：タスク（済・なし）・回診・採血（確認済・なし）・家族IC・培養の確認・抗菌薬の終了・デバイスの抜去
+export function doneTodayItems(p, key = dayKey()) {
+  const isToday = (ms) => !!ms && dayKey(new Date(ms)) === key;
+  const out = [];
+  let icTask = false;
+  for (const t of p.tasks || []) {
+    if ((t.state === 'done' || t.state === 'none') && isToday(t.doneAt)) {
+      if (t.kind === 'ic' && t.state === 'done') icTask = true;
+      out.push({ type: 'task', id: t.id, label: t.label, state: stateInfo(t).text, tone: t.state === 'done' ? 'ok' : 'g', at: t.doneAt });
+    }
+  }
+  if (p.location === 'inpatient') {
+    const d = dailyGet(p, key);
+    if (d.visit === 'done') out.push({ type: 'daily', f: 'visit', label: '回診', state: '済', tone: 'ok' });
+    if (d.blood === 'done' || d.blood === 'none') out.push({ type: 'daily', f: 'blood', label: '今日の採血', state: BLOOD[d.blood].text, tone: d.blood === 'done' ? 'ok' : 'g' });
+  }
+  if (!icTask && p.lastICDate && p.lastICDate >= key) out.push({ type: 'ic', label: '家族IC', state: '今日した', tone: 'ok' });
+  for (const c of p.cultures || []) if (!cultureOpen(c) && c.doneAt && c.doneAt >= key) out.push({ type: 'culture', id: c.id, label: `${cultureTitle(c)} 確認`, state: c.stage === 'negative' ? '陰性' : '済', tone: 'ok' });
+  for (const m of p.meds || []) if (m.end && m.end >= key && m.end <= today()) out.push({ type: 'med', id: m.id, label: `${m.name} 終了`, state: '済', tone: 'ok' });
+  for (const d of p.devices || []) if (d.removedDate && d.removedDate >= key && d.removedDate <= today()) out.push({ type: 'device', id: d.id, label: `${d.type} 抜去`, state: '済', tone: 'ok' });
+  return out;
+}
 
 // ---- まとめて延ばす（0.12.0〜）：残りTODO のうち、延ばせるもの ----
 // 回診・今日の採血は毎日のもの、抗菌薬の最終日は延ばすと予定日数が変わるので入れない

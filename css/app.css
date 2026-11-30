@@ -747,3 +747,27 @@ body.has-nav #toast-layer { bottom: calc(env(safe-area-inset-bottom) + 132px); }
 .neo .fol-card .pt-top .mini { margin-left: auto; }
 .neo .fol-card .bedtag { color: var(--sub); font-weight: 600; }
 .neo .ho-sec { display: flex; }
+
+/* ---- 0.15.0：長押しで削除・名前のボタンの整理・全部済・今日済んだもの ---- */
+/* 長押しの間：少しずつ色が付く（すぐ離したタップでは目立たない） */
+.trow.lp-hold, .frow.lp-hold { background: var(--card2); transition: background-color .45s ease .1s; border-radius: 10px; }
+/* 名前のボタン：「整理」で × を出す。押すとそのボタンが消える */
+.pill .x { display: none; margin-left: 6px; font-weight: 800; }
+.pill-edit { border-style: dashed; }
+.chips-row.editing .pill[data-name] { border-color: var(--r-tx, #E5484D); color: var(--r-tx, #E5484D); }
+.chips-row.editing .pill[data-name] .x { display: inline; }
+.chips-row.editing .pill:not([data-name]):not(.pill-edit) { display: none; }
+.chips-row.editing .pill-edit { border-style: solid; font-weight: 700; }
+.names-hint { display: none; }
+.chips-row.editing + .names-hint { display: block; }
+/* TODO の患者カードの「全部済」 */
+.todo-all { flex: 0 0 auto; min-height: 36px; font-weight: 700; white-space: nowrap; }
+/* 今日済んだもの：▶ を押すと開く（開くと ▼） */
+.done-sec { margin-top: 6px; }
+.done-tog { display: flex; align-items: center; gap: 10px; width: 100%; background: transparent; border: none; color: var(--sub); font-size: .9rem; padding: 12px 4px; text-align: left; }
+.done-tog .tri { width: 0; height: 0; border-left: 7px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .2s ease; }
+.done-sec.open .done-tog .tri { transform: rotate(90deg); }
+.done-pt { padding: 2px 0 8px; opacity: .85; }
+.done-who { font-size: .85rem; padding: 4px 2px; }
+.done-row .tlabel { color: var(--sub); }
+.tck.static { pointer-events: none; }

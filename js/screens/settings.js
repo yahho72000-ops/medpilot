@@ -1,7 +1,7 @@
 // 設定・ひな形の編集・検査項目
 
 import { esc, uuid, $ } from '../util.js';
-import { state, saveMeta, setDemo, clearDemo, wipeAll } from '../store.js';
+import { state, saveMeta, setDemo, clearDemo, wipeAll, lockMinutes, LOCK_CHOICES } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
 import { header, sec, isNeo } from './common.js';
@@ -17,7 +17,7 @@ import * as F from '../nutrition.js';
 import { backupDays } from '../backup.js';
 import { TASK_NAME_NOTE } from '../actions.js';
 
-export const APP_VERSION = '0.14.1';
+export const APP_VERSION = '0.15.0';
 
 const seg = (act, cur, opts, key = '') =>
   `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}"${key ? ` data-k="${key}"` : ''}>${l}</button>`).join('')}</div>`;
@@ -76,6 +76,7 @@ export const settingsScreen = {
         ${row('changePin', 'PIN を変える', '›', '', ['lock', C.gray])}
         ${row('faceIdSetting', 'Face ID で開く', state.meta.security.passkey ? 'オン ›' : 'オフ ›', '', ['face', C.green])}
         ${row('changePassphrase', state.meta.idKeys ? '合言葉を変える' : '合言葉を設定する', '›', '', ['key', C.orange])}
+        ${row('lockTime', '自動ロック', `${lockMinutes()}分 ›`, '', ['history', C.indigo])}
         ${row('lockNow', '今すぐロック', '›', '', ['lock', C.blue])}
       </div>`,
       backup: `${sec0('バックアップ')}
@@ -152,6 +153,16 @@ export const settingsScreen = {
       render();
     },
     changePin() { go('setup', { step: 'oldpin', mode: 'change' }); },
+    // 自動ロックまでの時間（0.15.0〜）
+    async lockTime() {
+      const cur = lockMinutes();
+      const v = await ui.choose('自動ロック', 'さわらないまま、この時間がたつとロックします。短いほど安全です。', LOCK_CHOICES.map((n) => ({ v: String(n), label: `${n}分`, tone: n === cur ? 'btn' : 'btn2' })));
+      if (!v) return;
+      state.meta.settings.lockMin = Number(v);
+      await saveMeta('settings');
+      render();
+      ui.toast(`自動ロック：${v}分`);
+    },
     // ---- Face ID で開く（0.12.0〜） ----
     async faceIdSetting() {
       const sec = state.meta.security;

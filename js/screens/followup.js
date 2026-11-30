@@ -55,7 +55,7 @@ export const followupScreen = {
           .map((t) => {
             const s = M.stateInfo(t);
             // 新しい見た目（0.14.1〜）：左の丸で1タップで済（TODO と同じ）
-            return `<div class="trow" data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}">${neo ? checkBtn(p, 'task', `data-tid="${t.id}"`, taskLook(t)) : ''}<div class="tlabel">${esc(t.label)}</div><div class="tstate row-gap">${dueChip(t)}${chip(s.text, s.tone)}</div></div>`;
+            return `<div class="trow" data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}" data-lp="lpDelete">${neo ? checkBtn(p, 'task', `data-tid="${t.id}"`, taskLook(t)) : ''}<div class="tlabel">${esc(t.label)}</div><div class="tstate row-gap">${dueChip(t)}${chip(s.text, s.tone)}</div></div>`;
           })
           .join('');
         const cultures = (p.cultures || [])
@@ -86,7 +86,7 @@ export const followupScreen = {
       .join('');
     return `${header(`フォロー　${list.length}人`, 'メニュー')}
       ${cards || emptyState('フォローの患者はいません')}
-      <div class="muted small">${isNeo() ? '左の丸で済。行をタップすると、状態・期限・名前を選んで変えられます。左の色：赤＝期限切れ・青＝今日まで・黄＝期限はまだ先' : 'タップすると、状態・期限・名前を選んで変えられます'}</div>
+      <div class="muted small">${isNeo() ? '左の丸で済。行をタップすると、状態・期限・名前を選んで変えられます。長押しで削除。左の色：赤＝期限切れ・青＝今日まで・黄＝期限はまだ先' : 'タップすると、状態・期限・名前を選んで変えられます'}</div>
       <button class="btn2" data-act="idLookup">識別番号から ID を調べる</button>`;
   },
 };

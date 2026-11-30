@@ -98,7 +98,7 @@ export const erPatientScreen = {
       ${listTasks.length ? `${sec(M.GROUP_TITLES[listGroup])}<div class="tlist">${listTasks.map((t) => taskRow(p, t)).join('')}</div>` : ''}
       ${sec('検査・説明')}
       <div class="tlist">${clinicalTodayRows(p)}${erTasks.map((t) => taskRow(p, t)).join('')}</div>
-      <div class="muted small">タップすると、状態を選んだり名前を変えたりできます</div>
+      <div class="muted small">タップすると、状態を選んだり名前を変えたりできます。長押しで削除</div>
       <div class="grid2"><button class="btn2" data-act="addSame" data-pid="${p.id}">＋ 同じ種類を追加</button><button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスクを追加</button></div>
       ${endingButtons}
       <div class="muted small center">左右にスワイプで「詳細」へ</div>

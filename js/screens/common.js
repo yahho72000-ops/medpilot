@@ -149,7 +149,8 @@ export function taskRow(p, t, { readonly = false } = {}) {
   const timer = !readonly && t.timer && t.timer.at > Date.now() && M.isOpen(t) ? `<span class="timer small">　通知 ${clock(t.timer.at)}</span>` : '';
   const extra = (t.kind === 'free' ? '<span class="muted small">　自分で追加</span>' : '') + timer;
   const due = t.dueDate ? `<span class="muted small">　${mdw(t.dueDate)}</span>` : '';
-  const attrs = readonly ? '' : `data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}"`;
+  // 長押しで「削除しますか？」（0.15.0〜）
+  const attrs = readonly ? '' : `data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}" data-lp="lpDelete"`;
   const ck = readonly ? '' : checkBtn(p, 'task', `data-tid="${t.id}"`, taskLook(t));
   return `<div class="trow" ${attrs}>${ck}<div class="tlabel">${esc(t.label)}${due}${extra}</div><div class="tstate">${chip(s.text, s.tone)}${bars(t)}</div></div>`;
 }

@@ -34,6 +34,9 @@ export const DEFAULT_NOTIFY = {
 };
 // design：見た目（0.13.0〜。crimson＝Crimson Black・navy＝Clinical Navy・classic＝前の見た目）。cardStyle：std・compact・detail
 const DEFAULT_SETTINGS = { theme: 'dark', font: 'm', design: 'crimson', cardStyle: 'std', menuColor: 'color', ring: true, statusBar: true, inpatientSort: 'days', demo: false, graphItems: ['WBC', 'CRP'] };
+// 自動ロックまでの時間（分）。0.15.0〜 設定で選ぶ
+export const LOCK_CHOICES = [5, 10, 15];
+export const lockMinutes = () => (LOCK_CHOICES.includes(state.meta.settings && state.meta.settings.lockMin) ? state.meta.settings.lockMin : 5);
 const META_KEYS = ['security', 'settings', 'templates', 'labItems', 'history', 'idKeys', 'favMeds', 'notifyQueue', 'notifyState', 'favFeeds', 'diet', 'backupInfo', 'taskSets'];
 
 const clone = (x) => JSON.parse(JSON.stringify(x));

@@ -794,6 +794,25 @@ async function run() {
     eq('印の色：未は青・済は緑（期限切れだけ赤）', [M.stateInfo({ state: 'todo', steps: 2 }).tone, M.stateInfo({ state: 'done', steps: 2 }).tone, M.BLOOD.unknown.tone], ['b', 'ok', 'b']);
   });
   eq('Face ID：本人確認（UV）した答えだけ通す', [verifiedFlags(pkAd.buffer), verifiedFlags(pkAd2.buffer), verifiedFlags(new ArrayBuffer(10))], [true, false, false]);
+  // ---- 0.15.0：赤を上に・全部済・今日済んだもの ----
+  withNoon(() => {
+    const K0 = dayKey();
+    eq('並び：赤を上に（ほかは今までの順）', M.redFirst([{ label: 'a', tone: 'b' }, { label: 'b', tone: 'r' }, { label: 'c', tone: 'b' }, { label: 'd', tone: 'r' }]).map((x) => x.label), ['b', 'd', 'a', 'c']);
+    const h = M.newPatient({ code: 'H1', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
+    for (const t of h.tasks) M.setState(t, 'done');
+    M.addPlanItems(h, [{ label: 'CT', steps: 3, dates: null }, { label: '嚥下評価', steps: 2, dates: null }], K0);
+    h.lastICDate = addDays(ymd(), -9);
+    h.devices = [{ id: 'd1', type: '尿カテ', insertedDate: addDays(ymd(), -20) }];
+    eq('全部済：できるものの数（回診・CT・嚥下評価・家族IC。採血 未確認とデバイスは残す）', M.remainingItems(h).filter((it) => M.canMarkDone(h, it)).length, 4);
+    const r = M.markAllDone(h, K0);
+    eq('全部済：済にした数と残した数', r, { done: 4, left: 2 });
+    eq('全部済：タスクは済（3段階は確認済）・回診 済・家族IC 今日・採血とデバイスは残る', [h.tasks.find((t) => t.label === 'CT').state, M.dailyGet(h).visit, h.lastICDate === ymd(), M.remainingItems(h).map((it) => it.label)], ['done', 'done', true, ['今日の採血', '尿カテ']]);
+    M.dailySet(h, 'blood', 'yes');
+    eq('全部済：採血 あり（確認未）は確認済に', [M.markAllDone(h, K0).done, M.dailyGet(h).blood], [1, 'done']);
+    const done = M.doneTodayItems(h, K0).map((it) => it.label);
+    eq('今日済んだもの：タスク・回診・採血・家族IC', ['CT', '嚥下評価', '回診', '今日の採血', '家族IC'].every((x) => done.includes(x)), true);
+    eq('今日済んだもの：前の日に済ませたものは出ない', (() => { const t = h.tasks.find((x) => x.label === 'CT'); t.doneAt = Date.now() - 2 * 86400000; return M.doneTodayItems(h, K0).some((it) => it.label === 'CT'); })(), false);
+  });
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

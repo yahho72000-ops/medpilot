@@ -1,6 +1,6 @@
 // MedPilot の起動、画面の登録、タップ・長押しの受け付け、自動ロック
 
-import { state, init, onPatientsChanged } from './store.js';
+import { state, init, onPatientsChanged, lockMinutes } from './store.js';
 import { register, go, back, actionFor, current, getStack, onRender } from './router.js';
 import * as ui from './ui.js';
 import { patientActions } from './actions.js';
@@ -24,7 +24,8 @@ import { changedSoon, changedNow, startNotify, flush } from './notify.js';
 import { renderNav, navActions } from './nav.js';
 import { todoAllScreen } from './screens/todo.js';
 
-const LOCK_AFTER_MS = 5 * 60 * 1000;
+// 自動ロックまでの時間（0.15.0〜 設定で 5・10・15 分から選ぶ）
+const lockAfterMs = () => lockMinutes() * 60 * 1000;
 
 register({
   _global: { actions: { ...ui.sheetActions, ...navActions, ...patientActions, ...clinicalActions, ...nutritionActions, ...backupActions, ...summaryActions, ...oxygenActions, lockNow: () => lock(), openGraph: (ds) => go('graph', { id: ds.pid }) } },
@@ -126,29 +127,39 @@ function swipeBack() {
   app.classList.add('back-in');
 }
 
+// 長押し（0.15.0〜 タスクと予定の行：「削除しますか？」）。0.5秒動かさずに押し続けたら
+// 指を離したときの「タップ」は捨てる（離した直後 0.4 秒だけ。iPhone は長押しのあとタップが来ないこともあるので時間で切る）
+let lpEl = null;
+function lpCancel() {
+  clearTimeout(lpTimer);
+  lpTimer = null;
+  if (lpEl) lpEl.classList.remove('lp-hold');
+  lpEl = null;
+}
 document.addEventListener('pointerdown', (e) => {
   state.lastActive = Date.now();
-  const el = e.target.closest('[data-lp]');
-  if (!el) return;
+  lpCancel();
   lpFired = false;
+  const el = e.target.closest('[data-lp]');
+  if (!el || ui.sheetOpen() || e.target.closest('.tck')) return;
   lpStart = { x: e.clientX, y: e.clientY };
-  clearTimeout(lpTimer);
+  lpEl = el;
+  el.classList.add('lp-hold');
   lpTimer = setTimeout(() => {
     lpTimer = null;
     lpFired = true;
+    el.classList.remove('lp-hold');
+    lpEl = null;
     run(el.dataset.lp, el, e);
   }, 500);
 });
 document.addEventListener('pointermove', (e) => {
-  if (lpTimer && lpStart && (Math.abs(e.clientX - lpStart.x) > 10 || Math.abs(e.clientY - lpStart.y) > 10)) {
-    clearTimeout(lpTimer);
-    lpTimer = null;
-  }
+  if (lpTimer && lpStart && (Math.abs(e.clientX - lpStart.x) > 10 || Math.abs(e.clientY - lpStart.y) > 10)) lpCancel();
 });
 for (const t of ['pointerup', 'pointercancel']) {
   document.addEventListener(t, () => {
-    clearTimeout(lpTimer);
-    lpTimer = null;
+    lpCancel();
+    if (lpFired) setTimeout(() => { lpFired = false; }, 400);
   });
 }
 document.addEventListener('contextmenu', (e) => {
@@ -191,9 +202,9 @@ document.addEventListener('keydown', (e) => {
 
 // ---- 自動ロックと、切り替え時に画面を隠す ----
 function needLock() {
-  return state.unlocked && Date.now() - state.lastActive > LOCK_AFTER_MS;
+  return state.unlocked && Date.now() - state.lastActive > lockAfterMs();
 }
-// 開いたまま5分さわらなかったときは、Face ID を自動では出さない（戻ってきてボタンを押す）
+// 開いたまま決めた時間さわらなかったときは、Face ID を自動では出さない（戻ってきてボタンを押す）
 setInterval(() => {
   if (needLock()) lock({ auto: false });
 }, 10000);
