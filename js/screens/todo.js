@@ -148,8 +148,11 @@ export const todoAllScreen = {
     const body = day === 'tomorrow'
       ? `${tomorrowView(inp, whereText)}<div class="muted small center">明日の予定は入院患者だけです</div>`
       : todoView(all, whereText, { doneText: '救急外来・入院患者とも、残りの TODO はありません。', postpone: inp.length ? 'all' : '' });
+    // 「片付ける」（0.16.0〜）：残りを1件ずつ（今日の残りがあるときだけ）
+    const tidy = day === 'today' && n ? '<button class="btn2 tidy-go" data-act="tidyStart">片付ける（1件ずつ 済・明日へ・削除）</button>' : '';
     return `${header(`TODO　残り ${n}`, 'メニュー')}
       ${dayToggle(day, M.tomorrowCount(inp))}
+      ${tidy}
       <div class="ppage">${body}</div>`;
   },
   actions: {

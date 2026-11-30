@@ -9,6 +9,7 @@ import { scheduleMorning, flush, cancelEverything } from '../notify.js';
 import { passkeySupported, checkPasskey } from '../passkey.js';
 import { isNeo } from './common.js';
 import { logo } from '../icons.js';
+import { maybeWhatsNew, markSeen } from '../version.js';
 
 const PIN_LEN = 6;
 let buf = '';
@@ -85,6 +86,8 @@ function unlock() {
   // 通知：送れていなかったものを送り、朝のまとめを最新にする
   flush();
   scheduleMorning().catch(() => {});
+  // 新しい版で初めて開いたときは「変わったこと」を1回だけ（0.16.0〜）
+  setTimeout(() => { maybeWhatsNew().catch(() => {}); }, 300);
 }
 
 // ---- ロック画面 ----
@@ -260,5 +263,6 @@ function finishSetup() {
   state.unlocked = true;
   state.lastActive = Date.now();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  markSeen().catch(() => {});
   go('menu', {}, { reset: true });
 }

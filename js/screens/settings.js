@@ -17,7 +17,8 @@ import * as F from '../nutrition.js';
 import { backupDays } from '../backup.js';
 import { TASK_NAME_NOTE } from '../actions.js';
 
-export const APP_VERSION = '0.15.0';
+export { APP_VERSION } from '../version.js';
+import { APP_VERSION, WHATS_NEW, showNotes } from '../version.js';
 
 const seg = (act, cur, opts, key = '') =>
   `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}"${key ? ` data-k="${key}"` : ''}>${l}</button>`).join('')}</div>`;
@@ -134,7 +135,7 @@ export const settingsScreen = {
         <div class="muted tiny">色の帯：赤＝期限切れ・警告 ／ 青＝やることあり ／ 黄＝結果待ちだけ ／ 緑＝今日の分が完了 ／ 灰＝なし</div>`}
       </div>
       ${order.map((k) => parts[k]).join('')}
-      <div class="muted small center">MedPilot ${APP_VERSION}</div>`;
+      <button class="linkish muted small center wn-open" data-act="showWhatsNew">MedPilot ${APP_VERSION}　変わったこと ›</button>`;
   },
   actions: {
     async setTheme(ds) { state.meta.settings.theme = ds.v; await saveMeta('settings'); applyLook(); render(); },
@@ -153,6 +154,8 @@ export const settingsScreen = {
       render();
     },
     changePin() { go('setup', { step: 'oldpin', mode: 'change' }); },
+    // いちばん下の版の行：変わったこと（新しい2つ）をもう一度見る（0.16.0〜）
+    showWhatsNew() { showNotes(WHATS_NEW.slice(0, 2), '変わったこと'); },
     // 自動ロックまでの時間（0.15.0〜）
     async lockTime() {
       const cur = lockMinutes();

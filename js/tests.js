@@ -15,6 +15,8 @@ import { upgradeTemplates } from './store.js';
 import { labPrompt } from './labs.js';
 import * as O from './oxygen.js';
 import * as Q from './quickline.js';
+import { cmpVersion, unseenNotes, WHATS_NEW, APP_VERSION } from './version.js';
+import { tidyQueue, applyTidy } from './screens/tidy.js';
 
 const results = [];
 const eq = (name, got, want) => results.push({ name, ok: JSON.stringify(got) === JSON.stringify(want), got, want });
@@ -813,6 +815,41 @@ async function run() {
     eq('今日済んだもの：タスク・回診・採血・家族IC', ['CT', '嚥下評価', '回診', '今日の採血', '家族IC'].every((x) => done.includes(x)), true);
     eq('今日済んだもの：前の日に済ませたものは出ない', (() => { const t = h.tasks.find((x) => x.label === 'CT'); t.doneAt = Date.now() - 2 * 86400000; return M.doneTodayItems(h, K0).some((it) => it.label === 'CT'); })(), false);
   });
+  // ---- 0.16.0：変わったこと・片付ける ----
+  eq('版の大小', [cmpVersion('0.15.0', '0.16.0'), cmpVersion('0.16.0', '0.16.0'), cmpVersion('0.10.0', '0.9.9'), cmpVersion('1.0', '0.16.2')], [-1, 0, 1, 1]);
+  eq('変わったこと：いちばん上が今の版', WHATS_NEW[0].v, APP_VERSION);
+  eq('変わったこと：0.15.0 を見た人には 0.16.0 だけ・見たことがない人には新しい2つ・今の版を見た人には出さない', [unseenNotes('0.15.0').map((n) => n.v), unseenNotes(undefined).map((n) => n.v), unseenNotes(APP_VERSION).length], [['0.16.0'], ['0.16.0', '0.15.0'], 0]);
+  await (async () => {
+    const realNow = Date.now;
+    const RealDate = Date;
+    const now = new RealDate();
+    const off = new RealDate(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0).getTime() - RealDate.now();
+    // 昼12時の時計（withNoon と同じ。await をはさむので自分で戻す）
+    globalThis.Date = class extends RealDate { constructor(...a) { if (a.length === 0) super(RealDate.now() + off); else super(...a); } static now() { return RealDate.now() + off; } };
+    try {
+      const K0 = dayKey();
+      const a = M.newPatient({ code: 'TA', location: 'er' }, M.DEFAULT_TEMPLATES);
+      const b = M.newPatient({ code: 'TB', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
+      M.addPlanItems(b, [{ label: 'CT', steps: 3, dates: null }, { label: '創部', steps: 2, dates: null }], K0);
+      b.lastICDate = addDays(ymd(), -9);
+      const q = tidyQueue([b, a]);
+      eq('片付ける：救急外来が先・入院は赤（家族IC）が上', [q[0].pid === a.id, q.find((e) => e.pid === b.id).key], [true, 'ic:']);
+      const it = (p, key) => M.remainingItems(p).find((x) => `${x.type}:${x.id || x.f || ''}` === key);
+      const ct = b.tasks.find((t) => t.label === 'CT');
+      eq('片付ける：3段階はオーダー済にできる', [await applyTidy(b, it(b, `task:${ct.id}`), 'ordered'), ct.state], ['done', 'ordered']);
+      const sb = b.tasks.find((t) => t.label === '創部');
+      eq('片付ける：明日へ（期限が明日に）', [await applyTidy(b, it(b, `task:${sb.id}`), 'later'), sb.dueDate], ['later', addDays(ymd(), 1)]);
+      eq('片付ける：採血 未確認 → なし', [await applyTidy(b, it(b, 'daily:blood'), 'b:none'), M.dailyGet(b).blood], ['done', 'none']);
+      eq('片付ける：家族IC 今日した', [await applyTidy(b, it(b, 'ic:'), 'done'), b.lastICDate], ['done', ymd()]);
+      const first = a.tasks.find((t) => M.isOpen(t));
+      const n0 = a.tasks.length;
+      eq('片付ける：削除', [await applyTidy(a, it(a, `task:${first.id}`), 'del'), a.tasks.length], ['del', n0 - 1]);
+      eq('片付ける：知らないボタンでは何も変えない', await applyTidy(a, it(a, `task:${a.tasks.find((t) => M.isOpen(t)).id}`), 'nope'), null);
+    } finally {
+      globalThis.Date = RealDate;
+      Date.now = realNow;
+    }
+  })();
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

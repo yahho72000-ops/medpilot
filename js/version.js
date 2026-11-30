@@ -1,0 +1,71 @@
+// アプリの版と「変わったこと」（0.16.0〜）
+// 新しい版で初めて開いたとき（ロックを開けたあと）に1回だけ小窓で出す。設定のいちばん下からも見られる
+// 更新するとき：APP_VERSION を上げ、WHATS_NEW のいちばん上に足す（sw.js の VERSION も）
+
+import { esc } from './util.js';
+import { state, saveMeta } from './store.js';
+import * as ui from './ui.js';
+
+export const APP_VERSION = '0.16.0';
+
+// 新しい順。items は短く（1行ずつ）
+export const WHATS_NEW = [
+  {
+    v: '0.16.0',
+    items: [
+      'TODO 画面の「片付ける」：残りを1件ずつ大きく出して、済・明日へ・削除・とばすを押すだけ',
+      '新しい版で初めて開いたとき、この「変わったこと」を1回だけ出します（設定のいちばん下からも見られます）',
+    ],
+  },
+  {
+    v: '0.15.0',
+    items: [
+      'タスクの行を長押しすると「削除しますか？」（予定の行も）',
+      'タスクを足す小窓の「整理」で、いらない名前のボタンを消せます',
+      'TODO のカードに「全部済」、カードの中は赤（期限切れ・警告）が上',
+      'TODO のいちばん下に「▶ 今日済んだもの」（押すと開く・戻せる）',
+      '自動ロックを 5・10・15 分から選べます（設定 → セキュリティ）',
+    ],
+  },
+];
+
+// 版の大小（'0.15.0' と '0.16.0' など）
+export function cmpVersion(a, b) {
+  const x = String(a || '0').split('.').map(Number);
+  const y = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0) ? -1 : 1;
+  }
+  return 0;
+}
+
+// まだ見ていない版の「変わったこと」（新しい順・多くても2つ）。seen が空なら新しい2つ
+export function unseenNotes(seen) {
+  return WHATS_NEW.filter((n) => !seen || cmpVersion(n.v, seen) > 0).slice(0, 2);
+}
+
+function notesHtml(notes) {
+  return notes.map((n) => `<div class="wn-v">${esc(n.v)}</div><ul class="wn-list">${n.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('');
+}
+
+export function showNotes(notes, title = '新しくなりました') {
+  return ui.custom(`<div class="sheet-title">${esc(title)}</div>
+    ${notesHtml(notes)}
+    <button class="btn" data-act="sheetChoose" data-v="ok">OK</button>`);
+}
+
+// ロックを開けたあとに呼ぶ。まだ見ていなければ1回だけ出して、見たことを覚える
+export async function maybeWhatsNew() {
+  const s = state.meta.settings;
+  if (!s || s.seenVersion === APP_VERSION) return;
+  const notes = unseenNotes(s.seenVersion);
+  s.seenVersion = APP_VERSION;
+  await saveMeta('settings');
+  if (notes.length) await showNotes(notes);
+}
+
+// はじめて使う人（初期設定のあと）には出さない
+export async function markSeen() {
+  state.meta.settings.seenVersion = APP_VERSION;
+  await saveMeta('settings');
+}

@@ -23,12 +23,13 @@ import { handoffScreen } from './screens/handoff.js';
 import { changedSoon, changedNow, startNotify, flush } from './notify.js';
 import { renderNav, navActions } from './nav.js';
 import { todoAllScreen } from './screens/todo.js';
+import { tidyScreen, tidyActions } from './screens/tidy.js';
 
 // 自動ロックまでの時間（0.15.0〜 設定で 5・10・15 分から選ぶ）
 const lockAfterMs = () => lockMinutes() * 60 * 1000;
 
 register({
-  _global: { actions: { ...ui.sheetActions, ...navActions, ...patientActions, ...clinicalActions, ...nutritionActions, ...backupActions, ...summaryActions, ...oxygenActions, lockNow: () => lock(), openGraph: (ds) => go('graph', { id: ds.pid }) } },
+  _global: { actions: { ...ui.sheetActions, ...navActions, ...patientActions, ...clinicalActions, ...nutritionActions, ...backupActions, ...summaryActions, ...oxygenActions, ...tidyActions, lockNow: () => lock(), openGraph: (ds) => go('graph', { id: ds.pid }) } },
   menu: menuScreen,
   erList: erListScreen,
   erPatient: erPatientScreen,
@@ -50,6 +51,7 @@ register({
   taskSetEdit: taskSetEditScreen,
   quickLine: quickLineScreen,
   todoAll: todoAllScreen,
+  tidy: tidyScreen,
   graph: graphScreen,
   handoff: handoffScreen,
   cultureImport: cultureImportScreen,
@@ -112,7 +114,7 @@ document.addEventListener('touchend', (e) => {
 }, { passive: true });
 
 // スワイプでは戻らない画面（入力の途中で、うっかり戻ると入れたものが消える画面）
-const NO_SWIPE_BACK = new Set(['menu', 'lock', 'setup', 'register', 'summaryImport', 'summaryConfirm', 'summaryBulk', 'labImport', 'labConfirm', 'cultureImport', 'cultureConfirm', 'tplEdit']);
+const NO_SWIPE_BACK = new Set(['menu', 'tidy', 'lock', 'setup', 'register', 'summaryImport', 'summaryConfirm', 'summaryBulk', 'labImport', 'labConfirm', 'cultureImport', 'cultureConfirm', 'tplEdit']);
 function swipeBack() {
   const cur = current();
   if (!cur || NO_SWIPE_BACK.has(cur.name) || ui.sheetOpen()) return;
