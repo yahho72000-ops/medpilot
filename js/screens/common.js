@@ -147,7 +147,9 @@ export const taskLook = (t) => (t.state === 'done' ? 'on' : t.state === 'none' ?
 export function taskRow(p, t, { readonly = false } = {}) {
   const s = M.stateInfo(t);
   const timer = !readonly && t.timer && t.timer.at > Date.now() && M.isOpen(t) ? `<span class="timer small">　通知 ${clock(t.timer.at)}</span>` : '';
-  const extra = (t.kind === 'free' ? '<span class="muted small">　自分で追加</span>' : '') + timer;
+  // 時刻つき（0.17.0〜）：時刻を過ぎたら赤
+  const time = M.hasTime(t) ? `<span class="ttime small${M.timeLate(t) ? ' late' : ''}">　${esc(M.timeText(t.dueAt))}</span>` : '';
+  const extra = time + (t.kind === 'free' && !time ? '<span class="muted small">　自分で追加</span>' : '') + timer;
   const due = t.dueDate ? `<span class="muted small">　${mdw(t.dueDate)}</span>` : '';
   // 長押しで「削除しますか？」（0.15.0〜）
   const attrs = readonly ? '' : `data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}" data-lp="lpDelete"`;
@@ -156,6 +158,7 @@ export function taskRow(p, t, { readonly = false } = {}) {
 }
 
 export function taskChip(t) {
+  if (M.hasTime(t)) return chip(`${M.shortLabel(t.label)} ${M.clockOf(t.dueAt)}`, M.timeLate(t) ? 'r' : M.stateInfo(t).tone);
   return chip(`${M.shortLabel(t.label)} ${M.shortState(t)}`, M.stateInfo(t).tone);
 }
 

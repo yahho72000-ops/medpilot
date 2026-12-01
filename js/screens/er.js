@@ -1,6 +1,6 @@
 // 救急外来：一覧・患者ページ・登録
 
-import { esc, ymd, mdw, md, $ } from '../util.js';
+import { esc, ymd, mdw, md, dayKey, $, $$ } from '../util.js';
 import { state, findPatient, savePatient, existingCodes, remember } from '../store.js';
 import * as M from '../model.js';
 import { go, backTo, current } from '../router.js';
@@ -8,7 +8,7 @@ import { encryptId, randomCode } from '../crypto.js';
 import { header, chip, demo, codeText, patientCard, taskRow, taskChip, remainChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, isNeo } from './common.js';
 import { setPage } from './inpatient.js';
 import * as ui from '../ui.js';
-import { wardRoomFields, mineSeg, readMine } from '../actions.js';
+import { wardRoomFields, mineSeg, readMine, taskSets } from '../actions.js';
 import { medsBlock, culturesBlock, clinicalTodayRows, cultureChip } from '../clinical.js';
 import { nutritionBlock, memoRow } from '../nutriUI.js';
 import { summaryBlock, summaryButton, applyDraftToNew, draftProfile, draftWard } from './summary.js';
@@ -36,7 +36,7 @@ export const erListScreen = {
       <div class="ppage">
       ${todo
         ? todoView(list, (p) => `${p.visitDate.slice(5).replace('-', '/')} 来院`)
-        : `${list.length >= 2 ? '<button class="btn3" data-act="bulkTodo" data-where="er">まとめてTODO（何人にも同じタスク）</button>' : ''}
+        : `${list.length ? `<div class="${list.length >= 2 ? 'grid2' : ''}"><button class="btn3" data-act="goQuickLine">1行で入れる</button>${list.length >= 2 ? '<button class="btn3" data-act="bulkTodo" data-where="er">まとめてTODO</button>' : ''}</div>` : ''}
       ${list.length ? '<div class="muted small">並び：タスクが多い順</div>' : ''}
       ${cards || emptyState('救急外来の患者はいません')}
       ${list.length ? `<div class="muted small">${isNeo() ? '青＝まだ　黄＝待ち　赤＝期限切れ・警告　緑・灰＝済・なし' : '赤＝まだ　黄＝待ち　グレー＝済・なし'}</div>` : ''}`}
@@ -48,20 +48,32 @@ export const erListScreen = {
     ...viewActions,
     goRegister(ds) { go('register', { to: ds.to }); },
     // あだ名とブース番号だけで登録して、すぐタスクを始める（空でも可）
+    // 0.17.0〜 救急外来のセットを選ぶと、登録と同時に入る（いくつでも）
     async quickRegister() {
+      const sets = taskSets('er');
+      const setBtns = sets.map((x) => `<button class="pill set" data-act="qSetToggle" data-v="${esc(x.id)}" aria-pressed="false">${esc(x.name)}</button>`).join('');
       const r = await ui.custom(`<div class="sheet-title">すぐ登録</div>
         <div class="muted small">ID・年代・性別などは、あとで患者ページの「編集」から入れられます。空のままでも登録できます。</div>
         <label class="lbl" for="q-nick">あだ名</label><input id="q-nick" type="text" autocomplete="off" placeholder="本名を連想させない名前に">
         <label class="lbl" for="q-room">ブース番号</label><input id="q-room" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="例：3">
+        ${setBtns ? `<div class="lbl">セット（押すと、登録と一緒に入ります。いくつでも）</div><div class="chips-row q-sets">${setBtns}</div>` : ''}
         <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="quickOk">登録する</button></div>`);
       if (!r) return;
       const p = M.newPatient({ code: randomCode(existingCodes()), nickname: r.nickname, ward: 'ER', room: r.room, location: 'er' }, state.meta.templates);
+      const chosen = sets.filter((x) => r.sets.includes(x.id));
+      const key = dayKey();
+      for (const x of chosen) M.addPlanItems(p, M.expandSet(x, null, key), key);
       await savePatient(p);
-      ui.toast(`登録しました（${p.code}）。ID などはあとで「編集」から`);
+      ui.toast(`登録しました（${p.code}）${chosen.length ? `。${chosen.map((x) => x.name).join('・')}も入れました` : '。ID などはあとで「編集」から'}`);
       go('erPatient', { id: p.id });
     },
+    qSetToggle(ds, el) {
+      const on = el.classList.toggle('on');
+      el.setAttribute('aria-pressed', String(on));
+    },
     quickOk() {
-      ui.resolveSheet({ nickname: $('#q-nick').value.trim(), room: $('#q-room').value.normalize('NFKC').replace(/\D/g, '').slice(0, 4) });
+      const sets = $$('.q-sets .pill.on').map((b) => b.dataset.v);
+      ui.resolveSheet({ nickname: $('#q-nick').value.trim(), room: $('#q-room').value.normalize('NFKC').replace(/\D/g, '').slice(0, 4), sets });
     },
   },
 };

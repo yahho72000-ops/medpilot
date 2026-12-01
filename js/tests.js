@@ -5,13 +5,13 @@ import { parseLabText, groupImport, matchItem, latestValues, defaultLabItems, cc
 import { hashPin, verifyPin, createIdKeys, encryptId, openPrivate, decryptId, changePass, randomCode, CODE_CHARS } from './crypto.js';
 import { dayKey, addDays, diffDays, ymd, norm } from './util.js';
 import * as K from './meds.js';
-import { buildMorning, buildRest, newTopic } from './notify.js';
+import { buildMorning, buildRest, newTopic, timedWanted } from './notify.js';
 import { toB64u, fromB64u, verifiedFlags } from './passkey.js';
 import * as F from './nutrition.js';
 import { handoffItems, dayStart } from './handoff.js';
 import { makePayload, sealBackup, openBackup } from './backup.js';
 import * as S from './summary.js';
-import { upgradeTemplates } from './store.js';
+import { upgradeTemplates, upgradeTaskSets } from './store.js';
 import { labPrompt } from './labs.js';
 import * as O from './oxygen.js';
 import * as Q from './quickline.js';
@@ -818,7 +818,7 @@ async function run() {
   // ---- 0.16.0：変わったこと・片付ける ----
   eq('版の大小', [cmpVersion('0.15.0', '0.16.0'), cmpVersion('0.16.0', '0.16.0'), cmpVersion('0.10.0', '0.9.9'), cmpVersion('1.0', '0.16.2')], [-1, 0, 1, 1]);
   eq('変わったこと：いちばん上が今の版', WHATS_NEW[0].v, APP_VERSION);
-  eq('変わったこと：0.15.0 を見た人には 0.16.0 だけ・見たことがない人には新しい2つ・今の版を見た人には出さない', [unseenNotes('0.15.0').map((n) => n.v), unseenNotes(undefined).map((n) => n.v), unseenNotes(APP_VERSION).length], [['0.16.0'], ['0.16.0', '0.15.0'], 0]);
+  eq('変わったこと：1つ前の版を見た人には今の版だけ・見たことがない人には新しい2つ・今の版を見た人には出さない', [unseenNotes(WHATS_NEW[1].v).map((n) => n.v), unseenNotes(undefined).map((n) => n.v), unseenNotes(APP_VERSION).length], [[WHATS_NEW[0].v], [WHATS_NEW[0].v, WHATS_NEW[1].v], 0]);
   await (async () => {
     const realNow = Date.now;
     const RealDate = Date;
@@ -850,6 +850,81 @@ async function run() {
       Date.now = realNow;
     }
   })();
+
+  // ---- 0.17.0：時刻つきの TODO・救急外来のセット・1行で救急外来も ----
+  {
+    const T0 = new Date(2026, 11, 2, 14, 0, 0).getTime(); // 12/2（水）14:00
+    const at = (d, h, m = 0) => new Date(2026, 11, d, h, m, 0).getTime();
+    eq('時刻：何時（6時間前〜18時間後のうちのその時刻）', [M.timeAt({ h: 16, m: 0 }, null, T0), M.timeAt({ h: 10, m: 0 }, null, T0), M.timeAt({ h: 2, m: 0 }, null, T0), M.timeAt({ h: 7, m: 30 }, null, T0)], [at(2, 16), at(2, 10), at(3, 2), at(3, 7, 30)]);
+    const N23 = at(2, 23);
+    eq('時刻：夜勤中（23時）の「2時」は今夜・「10時」は明日の朝', [M.timeAt({ h: 2, m: 0 }, null, N23), M.timeAt({ h: 10, m: 0 }, null, N23)], [at(3, 2), at(3, 10)]);
+    eq('時刻：◯分後・日付つき・◯分後と日付は一緒に使えない', [M.timeAt({ rel: 30 }, null, T0), M.timeAt({ h: 9, m: 0 }, '2026-12-05', T0), M.timeAt({ rel: 30 }, '2026-12-05', T0)], [T0 + 30 * 60000, at(5, 9), null]);
+    eq('時刻：表示（今日・明日・ほかの日）', [M.timeText(at(2, 16), T0), M.timeText(at(3, 9, 5), T0), M.timeText(at(5, 9), T0)], ['16:00', '明日 9:05', '12/5 9:00']);
+    const mv = M.newTask({ label: 'CT', steps: 3 });
+    mv.dueAt = at(2, 16, 30);
+    M.moveTaskDate(mv, '2026-12-04');
+    eq('延ばす：時刻は同じまま新しい日へ', [mv.dueDate, mv.dueAt], ['2026-12-04', at(4, 16, 30)]);
+
+    const qT = (text, extra) => QL(text, extra).entries.map((e) => [e.pids.join('+') || `?${e.name}`, e.label, e.dates, e.time]);
+    eq('1行：時刻（16時・16時半・16:30・午後4時・夜9時）', ['ジロー 16時 血ガス', 'ジロー 16時半 血ガス', 'ジロー 16:30 血ガス', 'ジロー 午後4時 血ガス', 'ジロー 夜9時 血ガス'].map((s) => qT(s)[0][3]), [{ h: 16, m: 0 }, { h: 16, m: 30 }, { h: 16, m: 30 }, { h: 16, m: 0 }, { h: 21, m: 0 }]);
+    eq('1行：◯分後・◯時間後・1時間半後', ['マツ 30分後 再評価', 'マツ 2時間後 再評価', 'マツ 1時間半後 再評価'].map((s) => qT(s)[0][3]), [{ rel: 30 }, { rel: 120 }, { rel: 90 }]);
+    eq('1行：時刻が後ろ・日付と時刻', [qT('ジロー 血ガス 16時'), qT('マツ 明日 9時 CT')], [[['J', '血ガス', null, { h: 16, m: 0 }]], [['M', 'CT', ['2026-12-03'], { h: 9, m: 0 }]]]);
+    eq('1行：時刻を2つ（後ろ）', qT('ジロー 採血 9時 CT 10時').map((x) => [x[1], x[3]]), [['採血', { h: 9, m: 0 }], ['CT', { h: 10, m: 0 }]]);
+    eq('1行：「24時間蓄尿」は時刻にしない', qT('ジロー 24時間蓄尿'), [['J', '24時間蓄尿', null, null]]);
+    ok('1行：◯分後と日付は一緒に使えない（時刻なしで入れて知らせる）', (() => { const r = QL('ジロー 明日 30分後 採血'); return r.entries.length === 1 && r.entries[0].time === null && r.notes.length === 1; })());
+    eq('1行：時刻つきの採血は「今日の採血」ではなくタスク', [QL('ジロー 16時 採血').entries[0].blood, QL('ジロー 採血').entries[0].blood], [false, true]);
+
+    const ePats = [...qPats, { id: 'E3', nickname: '', booth: '3' }, { id: 'E12', nickname: 'タロー', booth: '12' }];
+    const EL = (text, extra = {}) => Q.parseQuickLine(text, { patients: ePats, key: QK, ...extra }).entries;
+    eq('1行：ブース番号（3番・ブース3・ER3・ER-3・3番ブース）', ['3番 CT', 'ブース3 CT', 'ER3 CT', 'ER-3 CT', '3番ブース CT'].map((s) => EL(s).map((e) => [e.pids[0], e.label])), Array(5).fill([['E3', 'CT']]));
+    eq('1行：ブース番号とあだ名を続けて', EL('3番 16時 CT、タロー 採血、12番 心電図').map((e) => [e.pids[0], e.label, e.time]), [['E3', 'CT', { h: 16, m: 0 }], ['E12', '採血', null], ['E12', '心電図', null]]);
+    eq('1行：いないブース番号は「人を選ぶ」へ', EL('5番 CT').map((e) => [e.pids.length, e.name]), [[0, '5番']]);
+    const eSets = [{ id: 'ES', name: '胸痛（見本）', where: 'er' }, { id: 'IS', name: '入院2日目' }];
+    eq('1行：セットは「（見本）」を書かなくても・時刻は付けない', EL('3番 胸痛、ジロー 16時 入院2日目', { sets: eSets }).map((e) => [e.setId, e.time]), [['ES', null], ['IS', null]]);
+
+    eq('セット：使う場所（前からのものは入院）', [M.setWhere({}), M.setWhere({ where: 'er' }), M.setsFor(eSets, 'er').map((s) => s.id), M.setsFor(eSets, 'in').map((s) => s.id)], ['in', 'er', ['ES'], ['IS']]);
+    const smp = M.erSampleSets();
+    ok('救急外来の見本：4つ・名前に「見本」・全部その日', smp.length === 4 && smp.every((s) => /見本/.test(s.name) && s.where === 'er' && s.items.length && s.items.every((it) => it.offset === 0)));
+    const st = { upgrades: [] };
+    const sl = [{ id: 'x', name: '入院2日目' }];
+    eq('救急外来の見本は1回だけ足す（消した人にはもう足さない）', [upgradeTaskSets(sl, st), sl.length, upgradeTaskSets([sl[0]], st)], [true, 5, false]);
+
+    const tp = M.newPatient({ code: 'T1', location: 'er' }, M.DEFAULT_TEMPLATES);
+    const r1 = M.addPlanItems(tp, [{ label: '血液検査', steps: 3, dates: null, time: { h: 16, m: 0 } }, { label: '血ガス', steps: 2, dates: null, time: { rel: 30 } }], QK, T0);
+    const bl = tp.tasks.filter((t) => t.label === '血液検査');
+    const gas = tp.tasks.find((t) => t.label === '血ガス');
+    eq('時刻つきで足す：同じ名前の「未」に時刻を付ける・新しいものは「未」', [r1.added, bl.length, bl[0].dueAt, gas.state, gas.dueAt], [2, 1, at(2, 16), 'todo', T0 + 30 * 60000]);
+    const ip = M.newPatient({ code: 'T2', location: 'inpatient', ward: '4E', admitDate: QK }, M.DEFAULT_TEMPLATES);
+    M.addPlanItems(ip, [{ label: 'CT', steps: 3, dates: ['2026-12-03'], time: { h: 9, m: 0 } }, { label: '採血', steps: 3, dates: null, time: { h: 16, m: 0 } }], QK, T0);
+    const ct = ip.tasks.find((t) => t.label === 'CT');
+    eq('時刻つきで足す：日付つきの3段階も「未」から・時刻つきの採血はタスク', [ct.state, ct.dueDate, ct.dueAt, ip.tasks.some((t) => t.label === '採血'), (ip.bloodDays || []).length], ['todo', '2026-12-03', at(3, 9), true, 0]);
+
+    const rp = M.newPatient({ code: 'T3', location: 'er' }, M.DEFAULT_TEMPLATES);
+    const lateT = M.newTask({ label: '再評価', steps: 2, group: 'er' });
+    lateT.dueAt = Date.now() - 60000;
+    const soonT = M.newTask({ label: '血ガス', steps: 2, group: 'er' });
+    soonT.dueAt = Date.now() + 3600000;
+    rp.tasks.push(soonT, lateT);
+    const ri = M.redFirst(M.remainingItems(rp));
+    const gi = ri.find((x) => x.label === '血ガス');
+    eq('時刻：過ぎたら赤で上・まだなら時刻を出す', [ri[0].label, ri[0].tone, gi.tone, gi.state], ['再評価', 'r', 'b', M.timeText(soonT.dueAt)]);
+
+    const wp = { code: 'W1', nickname: 'ジロー', location: 'er', tasks: [] };
+    const w1 = M.newTask({ label: '血ガス', steps: 2 });
+    w1.dueAt = T0 + 3600000;
+    const w2 = M.newTask({ label: 'CT', steps: 3 });
+    w2.dueAt = T0 + 3600000;
+    w2.state = 'ordered';
+    const w3 = M.newTask({ label: '再評価', steps: 2 });
+    w3.dueAt = T0 - 600000;
+    wp.tasks.push(w1, w2, w3);
+    const ww = [...timedWanted([wp], T0, 30).values()];
+    eq('時刻の通知：未だけ・2回目は30分後・過ぎた1回目は送らず2回目だけ', ww.map((x) => [x.message, x.at - T0]), [['W1 血ガス（15:00）', 3600000], ['W1 血ガス まだ済にしていません（15:00）', 5400000], ['W1 再評価 まだ済にしていません（13:50）', 1200000]]);
+    ok('時刻の通知：識別番号とタスク名だけ（あだ名は出さない）', ww.every((x) => !/ジロー/.test(x.message) && !/ジロー/.test(x.title)));
+    M.setState(w1, 'done');
+    eq('時刻の通知：済にしたら出さない', [...timedWanted([wp], T0, 0).keys()].length, 0);
+    eq('時刻の通知：時刻を変えたら別の通知（前の予約は取り消される）', (() => { M.setState(w1, 'todo'); const a = [...timedWanted([wp], T0, 0).keys()][0]; w1.dueAt += 1800000; const b = [...timedWanted([wp], T0, 0).keys()][0]; return a !== b; })(), true);
+  }
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

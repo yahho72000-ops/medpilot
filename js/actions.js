@@ -156,31 +156,71 @@ async function removeName(name, el) {
   }
 }
 
-async function taskSheet(p, { title = 'タスクを追加', withDate = false, defaultDate = '' } = {}) {
-  const sug = state.meta.history.tasks || [];
+// ---- 時刻（0.17.0〜）：なし・30分後・1時間後・2時間後・時刻（何時何分） ----
+const TIME_OPTS = [['none', 'なし'], ['30', '30分後'], ['60', '1時間後'], ['120', '2時間後'], ['clock', '時刻']];
+const nextHour = () => { const d = new Date(Date.now() + 3600000); return `${String(d.getHours()).padStart(2, '0')}:00`; };
+function timeRow() {
+  return `<div class="lbl">時刻（その時刻に通知）</div>
+    <div class="seg seg-time" data-pick="time">${TIME_OPTS.map(([v, l]) => `<button class="${v === 'none' ? 'on' : ''}" data-act="pick" data-v="${v}">${l}</button>`).join('')}</div>
+    <input id="sheet-time" type="time" class="hidden" value="">
+    ${N.canNotify() ? '' : '<div class="muted small">時刻は TODO に出ます。通知は 設定 → 通知 で受け取り先を作ると届きます。</div>'}`;
+}
+function watchTime() {
+  const seg = $('.seg[data-pick="time"]');
+  if (!seg) return;
+  seg.addEventListener('picked', (e) => {
+    const inp = $('#sheet-time');
+    if (!inp) return;
+    inp.classList.toggle('hidden', e.detail.value !== 'clock');
+    if (e.detail.value === 'clock' && !inp.value) inp.value = nextHour();
+    if ($('#ts-blood')) updateTaskSheet();
+  });
+}
+// 小窓で選んだ時刻 → { rel } か { h, m }。なしは null
+function readTime() {
+  const on = $('.seg[data-pick="time"] .on');
+  const v = on ? on.dataset.v : 'none';
+  if (v === 'none') return null;
+  if (v === 'clock') {
+    const m = (($('#sheet-time') || {}).value || '').match(/^(\d{1,2}):(\d{2})/);
+    return m ? { h: Number(m[1]), m: Number(m[2]) } : null;
+  }
+  return { rel: Number(v) };
+}
+const timeDesc = (spec, dates) => (dates && dates.length ? `${dates.map(md).join('・')} ${spec.h}:${String(spec.m).padStart(2, '0')}` : M.timeText(M.timeAt(spec)));
+
+// 救急外来・フォローのタスクの小窓。sets：救急外来のセット（色の付いたボタン、0.17.0〜）
+async function taskSheet(p, { title = 'タスクを追加', withDate = false, defaultDate = '', sets = [] } = {}) {
+  const setNames = new Set(sets.map((x) => x.name));
+  const sug = (state.meta.history.tasks || []).filter((s) => !setNames.has(s));
+  const setBtns = sets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
   const html = `<div class="sheet-title">${esc(title)}</div>
     <label class="lbl" for="sheet-input">タスクの名前</label>
     <input id="sheet-input" type="text" autocomplete="off" placeholder="例：喀痰培養の提出">
-    ${sug.length ? `<div class="chips-row">${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${NAMES_EDIT}</div>${NAMES_HINT}<div class="muted small">名前のボタンを押すと、すぐ追加します。</div>` : ''}
+    ${sug.length || setBtns ? `<div class="chips-row">${setBtns}${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}<div class="muted small">名前のボタンを押すと、すぐ追加します。${setBtns ? '色の付いたボタンはセット（何個かまとめて）です。' : ''}</div>` : ''}
     <div class="lbl">段階（名前から自動で選びます）</div>
     ${stepsSeg(2)}
+    ${timeRow()}
     ${withDate ? `<label class="lbl" for="sheet-date">日付（予定・期限）</label><input id="sheet-date" type="date" value="${esc(defaultDate)}">` : ''}
     <div class="warn-a small">${TASK_NAME_NOTE}</div>
     <div class="err" id="sheet-err"></div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOk">追加する</button></div>`;
   const pr = ui.custom(html);
   watchSteps();
+  watchTime();
   return pr;
 }
 
 // 入院患者のタスクの小窓：名前（血液検査・Xp はボタン）・段階・日付（今日／カレンダーで何日でも）
 const PRESETS = ['血液検査', 'Xp'];
-export const taskSets = () => state.meta.taskSets || [];
+// where：'er'（救急外来）／'in'（入院患者）。なしなら全部
+export const taskSets = (where) => (where ? M.setsFor(state.meta.taskSets, where) : state.meta.taskSets || []);
 const findSet = (id) => taskSets().find((x) => x.id === id);
 function taskSheetMulti({ title = 'タスクを追加' } = {}) {
+  const inSets = taskSets('in');
   const setNames = new Set(taskSets().map((x) => x.name));
   const sug = (state.meta.history.tasks || []).filter((s) => !PRESETS.includes(s) && !M.isBloodName(s) && !setNames.has(s)).slice(0, 10);
-  const sets = taskSets().map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
+  const sets = inSets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
   const chips = PRESETS.map((s) => `<button class="pill" data-act="taskPreset" data-v="${esc(s)}">${esc(s)}</button>`).join('') + sug.map((s) => nameBtn('taskPreset', s)).join('');
   const pr = ui.custom(`<div class="sheet-title">${esc(title)}</div>
     <label class="lbl" for="sheet-input">名前</label>
@@ -192,12 +232,14 @@ function taskSheetMulti({ title = 'タスクを追加' } = {}) {
       ${stepsSeg(2)}</div>
     <div class="lbl">日付</div>
     <div class="seg" data-pick="when"><button class="on" data-act="pick" data-v="today">今日</button><button data-act="pick" data-v="dates">日付を選ぶ（何日でも）</button></div>
-    <div id="ts-cal" class="hidden">${calendarHtml([])}<div class="muted small" id="ts-cal-note">3段階のものは「オーダー済（結果待ち）」から始まります。</div></div>
+    <div id="ts-cal" class="hidden">${calendarHtml([])}<div class="muted small" id="ts-cal-note">3段階のものは「オーダー済（結果待ち）」から始まります（時刻を付けたものは「未」から）。</div></div>
+    ${timeRow()}
     <div class="warn-a small">${TASK_NAME_NOTE}</div>
     <div class="err" id="sheet-err"></div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOkMulti">追加する</button></div>`);
   $('#sheet-input').addEventListener('input', updateTaskSheet);
   watchSteps();
+  watchTime();
   $('.seg[data-pick="when"]').addEventListener('picked', (e) => {
     $('#ts-cal').classList.toggle('hidden', e.detail.value !== 'dates');
     const hasSets = taskSets().length > 0;
@@ -215,7 +257,7 @@ function restorePlan(p, s) { p.tasks = s.tasks; p.bloodDays = s.bloodDays; p.dai
 // 小窓の答え → 足すもの
 function itemsFor(r) {
   if (r.set) return M.expandSet(findSet(r.set), r.dates, dayKey());
-  return [{ label: r.label, steps: r.steps, dates: r.dates || null, blood: !!r.blood }];
+  return [{ label: r.label, steps: r.steps, dates: r.dates || null, blood: !!r.blood && !r.time, time: r.time || null }];
 }
 
 // pairs：[{ p, items }]。足した数を返す（toast は msg(結果) で作る）
@@ -247,7 +289,7 @@ async function addPlanTo(ps, r) {
   const items = itemsFor(r);
   if (!items.length) return ui.toast('このセットには中身がありません（設定 → TODO のセット）');
   const name = r.set ? `「${(findSet(r.set) || {}).name || 'セット'}」` : r.label;
-  const when = r.dates ? r.dates.map(md).join('・') : '今日';
+  const when = r.time ? timeDesc(r.time, r.dates) : r.dates ? r.dates.map(md).join('・') : '今日';
   await applyPlans(ps.map((p) => ({ p, items, fromSet: !!r.set })), (x) => {
     if (!x.added) return `${name}：同じものがもうあるので、足していません`;
     if (ps.length === 1) return r.set ? `${name}を足しました${x.skipped ? '（同じものは足していません）' : ''}` : `${name}を足しました（${when}）`;
@@ -285,7 +327,9 @@ function setCandidates(p) {
 }
 export const canMakeSet = (p) => setCandidates(p).length >= 2;
 function updateTaskSheet() {
-  const blood = M.isBloodName($('#sheet-input').value);
+  // 時刻を付けた採血は、今日の採血の予定ではなくタスクになる（0.17.0〜）
+  const time = readTime();
+  const blood = M.isBloodName($('#sheet-input').value) && !time;
   $('#ts-blood').classList.toggle('hidden', !blood);
   $('#ts-steps').classList.toggle('hidden', blood);
   $('#ts-cal-note').classList.toggle('hidden', blood);
@@ -456,7 +500,8 @@ function transferSheet(p) {
 async function addInpatientTask(p) {
   const r = await taskSheetMulti();
   if (!r) return;
-  if (r.set) return addPlanTo([p], r);
+  // セット・時刻つき（0.17.0〜）は、まとめて足すのと同じ（時刻つきの採血はタスクにする）
+  if (r.set || r.time) return addPlanTo([p], r);
   if (r.blood) {
     const key = dayKey();
     const dates = r.dates || [key];
@@ -596,6 +641,34 @@ async function changeTimer(p, t) {
   ui.toast(min ? `${min}分後（${clock(t.timer.at)}）に通知します` : 'タイマーをやめました');
 }
 
+// 時刻を付ける・変える・外す（0.17.0〜・「未」のタスク）。明日以降のタスクは何時かを選ぶだけ
+async function changeTime(p, t) {
+  const future = t.dueDate && t.dueDate > ymd();
+  const opts = future ? [] : [[30, '30分後'], [60, '1時間後'], [120, '2時間後']].map(([m, l]) => ({ v: `r:${m}`, label: l, tone: 'btn2' }));
+  opts.push({ v: 'clock', label: '時刻を選ぶ', tone: future ? 'btn' : 'btn2' });
+  if (t.dueAt) opts.push({ v: 'off', label: '時刻を外す', tone: 'btn3' });
+  const v = await ui.choose(`${t.label}：時刻`, t.dueAt ? `今：${esc(M.timeText(t.dueAt))}` : 'その時刻に通知します（未のあいだだけ）', opts);
+  if (!v) return;
+  let at = null;
+  if (v.startsWith('r:')) at = M.timeAt({ rel: Number(v.slice(2)) });
+  else if (v === 'clock') {
+    const cur = t.dueAt ? new Date(t.dueAt) : null;
+    const val = cur ? `${String(cur.getHours()).padStart(2, '0')}:${String(cur.getMinutes()).padStart(2, '0')}` : nextHour();
+    const s = await ui.custom(`<div class="sheet-title">${esc(t.label)}：何時？</div>
+      <input id="sheet-time" type="time" value="${val}">
+      <div class="muted small">${future ? `${esc(mdw(t.dueDate))} のこの時刻` : '日付を書かないときは、近いほうのこの時刻（夜中の「2時」は今夜）'}</div>
+      <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="timeOk">決める</button></div>`);
+    const m = String(s || '').match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return;
+    at = M.timeAt({ h: Number(m[1]), m: Number(m[2]) }, future ? t.dueDate : null);
+  }
+  const before = t.dueAt || null;
+  t.dueAt = at;
+  await savePatient(p);
+  render();
+  ui.toast(at ? `${t.label}：${M.timeText(at)}${N.canNotify() ? ' に通知します' : ''}` : `${t.label}：時刻を外しました`, async () => { t.dueAt = before; await savePatient(p); render(); });
+}
+
 // 終わり方を選ぶ前に、ID が入っていなければ聞く。false なら中止
 async function askIdIfMissing(p) {
   if (p.encId) return true;
@@ -671,6 +744,7 @@ export const patientActions = {
     const states = M.stateChoices(t).map(([k, l]) => ({ v: `s:${k}`, label: l, tone: k === t.state ? 'btn' : 'btn2' }));
     const more = [];
     if (t.steps === 3 && t.state === 'ordered' && N.canNotify()) more.push({ v: 'timer', label: t.timer && t.timer.at > Date.now() ? `タイマーを変える（${clock(t.timer.at)} に通知）` : 'タイマーを付ける', tone: 'btn3' });
+    if (t.state === 'todo' && t.group !== 'admit') more.push({ v: 'time', label: M.hasTime(t) ? `時刻を変える（${M.timeText(t.dueAt)}）` : '時刻を付ける（その時刻に通知）', tone: 'btn3' });
     if (p.location !== 'er' && M.isOpen(t) && M.isDueNow(t)) more.push({ v: 'snooze', label: '延ばす（別の日に回す）', tone: 'btn2' });
     more.push({ v: 'rename', label: '名前を変える', tone: 'btn3' });
     if (p.location !== 'er' || t.dueDate) more.push({ v: 'date', label: t.dueDate ? `日付を変える（${md(t.dueDate)}）` : '日付を付ける', tone: 'btn3' });
@@ -687,14 +761,18 @@ export const patientActions = {
       await changeTimer(p, t);
       return;
     }
+    if (v === 'time') {
+      await changeTime(p, t);
+      return;
+    }
     if (v === 'snooze') {
       const d = await snoozeSheet(t.label, '選んだ日の TODO に回ります（それまでは「予定」に出ます）');
       if (!d) return;
-      const before = t.dueDate;
-      t.dueDate = d;
+      const before = { date: t.dueDate, at: t.dueAt || null };
+      M.moveTaskDate(t, d);
       await savePatient(p);
       render();
-      ui.toast(`${t.label}：${md(d)} に延ばしました`, async () => { t.dueDate = before; await savePatient(p); render(); });
+      ui.toast(`${t.label}：${md(d)} に延ばしました`, async () => { t.dueDate = before.date; t.dueAt = before.at; await savePatient(p); render(); });
       return;
     }
     if (v === 'rename') {
@@ -705,7 +783,7 @@ export const patientActions = {
     if (v === 'date') {
       const d = await editDate(t.dueDate);
       if (d === null) return;
-      t.dueDate = d || null;
+      M.moveTaskDate(t, d || null);
     }
     if (v === 'delete') return askDeleteTask(p, t);
     await savePatient(p);
@@ -760,10 +838,17 @@ export const patientActions = {
   async addTask(ds) {
     const p = P(ds);
     if (p.location === 'inpatient') return addInpatientTask(p);
-    const withDate = p.location !== 'er';
+    const er = p.location === 'er';
+    const withDate = !er;
     const def = p.location === 'followup' ? addDays(ymd(), 3) : '';
-    const r = await taskSheet(p, { withDate, defaultDate: def, title: 'タスクを追加' });
+    const r = await taskSheet(p, { withDate, defaultDate: def, title: 'タスクを追加', sets: er ? taskSets('er') : [] });
     if (!r) return;
+    if (r.set) return addPlanTo([p], r);
+    // 時刻つき（0.17.0〜）：同じ名前の「未」があれば、それに時刻を付ける（◯分後は今日）
+    if (r.time) {
+      const dates = r.time.rel == null && r.dueDate && r.dueDate > ymd() ? [r.dueDate] : null;
+      return addPlanTo([p], { label: r.label, steps: r.steps, dates, time: r.time });
+    }
     const t = M.newTask({ label: r.label, steps: r.steps, kind: 'free', group: groupFor(p), dueDate: r.dueDate || (p.location === 'followup' ? def : null) });
     p.tasks.push(t);
     await rememberTask(r.label, r.steps);
@@ -776,7 +861,7 @@ export const patientActions = {
   taskQuick(ds, el) {
     if (el && el.closest('.chips-row.editing')) return removeName(ds.v, el);
     const dateEl = $('#sheet-date');
-    ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dueDate: dateEl ? dateEl.value : '' });
+    ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dueDate: dateEl ? dateEl.value : '', time: readTime() });
   },
 
   taskOk() {
@@ -787,11 +872,14 @@ export const patientActions = {
     }
     const on = $('.seg[data-pick="steps"] .on');
     const dateEl = $('#sheet-date');
-    ui.resolveSheet({ label, steps: on ? Number(on.dataset.v) : 2, dueDate: dateEl ? dateEl.value : '' });
+    ui.resolveSheet({ label, steps: on ? Number(on.dataset.v) : 2, dueDate: dateEl ? dateEl.value : '', time: readTime() });
   },
 
   dateOk() {
     ui.resolveSheet($('#sheet-date').value || '');
+  },
+  timeOk() {
+    ui.resolveSheet($('#sheet-time').value || '');
   },
 
   // ---- 回診・今日の採血（患者ページと残りTODOのページから） ----
@@ -901,7 +989,7 @@ export const patientActions = {
     if (el && el.closest('.chips-row.editing')) return removeName(ds.v, el);
     const when = $('.seg[data-pick="when"] .on');
     if (!when || when.dataset.v === 'today') {
-      ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dates: null, blood: M.isBloodName(ds.v) });
+      ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dates: null, blood: M.isBloodName(ds.v), time: readTime() });
       return;
     }
     $('#sheet-input').value = ds.v;
@@ -914,8 +1002,10 @@ export const patientActions = {
     const when = $('.seg[data-pick="when"] .on');
     const dates = when && when.dataset.v === 'dates' ? calSelected() : null;
     if (dates && !dates.length) return void ($('#sheet-err').textContent = '日を選んでください');
+    const time = readTime();
+    if (dates && time && time.rel) return void ($('#sheet-err').textContent = '日付を選んだときは、時刻は「時刻」で何時かを選んでください');
     const on = $('.seg[data-pick="steps"] .on');
-    ui.resolveSheet({ label, steps: on ? Number(on.dataset.v) : 2, dates, blood: M.isBloodName(label) });
+    ui.resolveSheet({ label, steps: on ? Number(on.dataset.v) : 2, dates, blood: M.isBloodName(label), time });
   },
   // セットのボタン：「今日」ならすぐ足す。「日付を選ぶ」なら、選んだ日を「その日」にする
   taskSet(ds) {
@@ -961,8 +1051,10 @@ export const patientActions = {
       if (r) await addPlanTo(ps, r);
       return;
     }
-    const r = await taskSheet(null, { title });
-    if (r) await addPlanTo(ps, { label: r.label, steps: r.steps, dates: null, blood: false });
+    const r = await taskSheet(null, { title, sets: taskSets('er') });
+    if (!r) return;
+    if (r.set) await addPlanTo(ps, r);
+    else await addPlanTo(ps, { label: r.label, steps: r.steps, dates: null, blood: false, time: r.time || null });
   },
 
   // ---- 回診をまとめて済（入院患者）：回った人にチェック ----
@@ -1045,7 +1137,7 @@ export const patientActions = {
       <div class="err" id="ms-err"></div>
       <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="makeSetOk">作る</button></div>`);
     if (!r) return;
-    const set = { id: uuid(), name: r.name, items: M.setItemsFrom(r.idx.map((i) => cands[i]), key) };
+    const set = { id: uuid(), name: r.name, where: 'in', items: M.setItemsFrom(r.idx.map((i) => cands[i]), key) };
     state.meta.taskSets = [...taskSets(), set];
     await saveMeta('taskSets');
     render();

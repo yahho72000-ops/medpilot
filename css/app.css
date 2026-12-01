@@ -791,3 +791,11 @@ body.has-nav #toast-layer { bottom: calc(env(safe-area-inset-bottom) + 132px); }
 .wn-v { font-weight: 800; margin-top: 6px; }
 .wn-list { margin: 4px 0 8px; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
 .wn-open { background: transparent; border: none; width: 100%; padding: 10px; }
+
+/* ---- 0.17.0：時刻つきの TODO・救急外来のセット ---- */
+.ttime { color: var(--b-tx, var(--a-tx)); font-weight: 700; }
+.ttime.late { color: var(--st-r, var(--r-tx)); }
+.seg-time button { font-size: .78rem; padding: 4px 2px; }
+#sheet-time { margin-top: 6px; }
+.pill.set.on, .neo .pill.set.on { background: #0FA3B1; border-color: #0FA3B1; color: #fff; }
+.q-sets { margin-top: 2px; }

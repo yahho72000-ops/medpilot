@@ -73,7 +73,7 @@ export async function flush() {
       const op = state.meta.notifyQueue[0];
       // 時間が過ぎた予約はやめる
       if (op.kind === 'pub' && op.at && op.at < Date.now() - 60000) {
-        state.meta.notifyQueue.shift();
+        state.meta.notifyQueue = state.meta.notifyQueue.filter((x) => x !== op);
         continue;
       }
       let status;
@@ -83,7 +83,9 @@ export async function flush() {
         break; // 電波がない・つながらない → あとで
       }
       if (status === 429 || status >= 500) break; // 混んでいる → あとで
-      state.meta.notifyQueue.shift(); // 送れた（または送っても意味のない指示）
+      // 送れた（または送っても意味のない指示）。送っているあいだに同じ通知への新しい指示が入ると、
+      // 送ったものは列から外れているので、先頭ではなく「送ったもの」だけを外す（0.17.0 で直した）
+      state.meta.notifyQueue = state.meta.notifyQueue.filter((x) => x !== op);
     }
   } finally {
     flushing = false;
@@ -226,13 +228,36 @@ export function buildRest(patients, day, time = '15:00') {
   return { title: `MedPilot 残りのまとめ ${time}`, message };
 }
 
+// ---- 時刻つきの TODO（0.17.0〜）：その時刻に通知。済にしないままなら、2回目（設定の「2回目」の分あと） ----
+// 予約は朝のまとめと同じ仕組み（ほしいものを並べて、増えたら送る・なくなったら取り消す）。済・削除・時刻の変更は自動で取り消される
+// ntfy の予約は3日先までなので、それより先のものは、近づいてから MedPilot を開いたときに予約する
+// seq に時刻を入れる（時刻を変えたら別の通知になり、前の予約は取り消される）
+export function timedWanted(patients, now = Date.now(), again = 0) {
+  const out = new Map();
+  const ok = (at) => at > now + 60000 && at <= now + 3 * 86400000 - 600000;
+  for (const p of patients) {
+    if (p.location === 'past') continue;
+    for (const t of p.tasks || []) {
+      if (!M.hasTime(t)) continue;
+      const seq = `w-${t.id}-${Math.floor(t.dueAt / 60000).toString(36)}`;
+      const clock = M.clockOf(t.dueAt);
+      if (ok(t.dueAt)) out.set(seq, { at: t.dueAt, title: 'MedPilot 時刻', message: `${p.code} ${t.label}（${clock}）`, priority: 4 });
+      const at2 = t.dueAt + again * 60000;
+      if (again > 0 && ok(at2)) out.set(`${seq}-2`, { at: at2, title: 'MedPilot 時刻（2回目）', message: `${p.code} ${t.label} まだ済にしていません（${clock}）`, priority: 4 });
+    }
+  }
+  return out;
+}
+
 // 3日先までの朝のまとめを予約する。中身が変わったものだけ送り直す
 // 残りのまとめは、その日（朝6時より後）に MedPilot を開いた日だけ、その日の分を予約する
+// 0.17.0〜 時刻つきの TODO の通知もここで予約する
 export async function scheduleMorning(now = Date.now()) {
   if (state.demo || !cfg().topic) return;
   const c = cfg();
   const sent = state.meta.notifyState.morning || (state.meta.notifyState.morning = {});
   const wanted = new Map();
+  if (c.on) for (const [seq, msg] of timedWanted(state.patients, now, Number(c.again || 0))) wanted.set(seq, msg);
   if (c.on && c.morning) {
     const [hh, mm] = String(c.morningTime || '06:00').split(':').map(Number);
     for (let i = 0; i <= 3; i++) {
@@ -257,7 +282,7 @@ export async function scheduleMorning(now = Date.now()) {
   for (const [seq, msg] of wanted) {
     const key = JSON.stringify(msg);
     if (sent[seq] && sent[seq].key === key) continue;
-    await publish({ seq, at: msg.at, title: msg.title, message: msg.message, priority: 3 });
+    await publish({ seq, at: msg.at, title: msg.title, message: msg.message, priority: msg.priority || 3 });
     sent[seq] = { key, at: msg.at };
     dirty = true;
   }

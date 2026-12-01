@@ -62,8 +62,8 @@ function neoHome(c, backupBox, install) {
   if (c.dev) alerts.push(`デバイス 14日超 ${c.dev}件`);
   if (c.due) alerts.push(`フォロー期限 ${c.due}件`);
   const alertBox = alerts.length ? `<div class="nalert">${icon('alert')}<span>${esc(alerts.join(' ・ '))}</span></div>` : '';
-  const quick = c.inp
-    ? `<button class="qcard" data-act="goQuickLine">${icon('pen')}<span class="qcard-t"><b>1行で TODO を入れる</b><small>例：ジロー 明日 採血、マツ CT</small></span><span class="qplus">${icon('plus')}</span></button>`
+  const quick = c.inp || c.er
+    ? `<button class="qcard" data-act="goQuickLine">${icon('pen')}<span class="qcard-t"><b>1行で TODO を入れる</b><small>例：ジロー 明日 採血、3番 16時 CT</small></span><span class="qplus">${icon('plus')}</span></button>`
     : '';
   const left = (n, people) => (people ? `<span class="${n ? 'left' : 'done'}">${n ? `残り ${n}` : 'おつかれさま！'}</span>` : '');
   const inSub = !c.inp ? '' : !c.inOtherN ? left(c.inMine, c.inp)
@@ -129,9 +129,9 @@ export const menuScreen = {
     // 入院患者：担当外の人がいれば、担当と担当外を分けて出す
     const inSub = !c.inp ? '' : !c.inOtherN ? left(c.inMine, c.inp)
       : `<span class="tile-subs"><span class="tile-sub ${c.inMine ? 'left' : 'done'}">担当 ${c.inMine ? `残り ${c.inMine}` : 'おつかれさま！'}</span><span class="tile-sub ${c.inOther ? 'left2' : 'done'}">担当外 ${c.inOther ? `残り ${c.inOther}` : 'なし'}</span></span>`;
-    // 1行で入れる（入院患者がいるときだけ）
-    const quick = c.inp
-      ? `<button class="ql-entry" data-act="goQuickLine"><span class="ql-entry-t">✎ 1行で TODO を入れる</span><span class="muted small">例：ジロー 明日 採血、マツ CT</span></button>`
+    // 1行で入れる（救急外来か入院患者がいるときだけ）
+    const quick = c.inp || c.er
+      ? `<button class="ql-entry" data-act="goQuickLine"><span class="ql-entry-t">✎ 1行で TODO を入れる</span><span class="muted small">例：ジロー 明日 採血、3番 16時 CT</span></button>`
       : '';
     return `<div class="brand-hdr"><div class="brand">MedPilot</div><div class="muted">${todayJa()}</div></div>
       ${quick}${alertBox}${install}

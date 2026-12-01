@@ -1,6 +1,6 @@
 // 患者とタスクの決まりごと（画面に依存しない部分）
 
-import { uuid, ymd, dayKey, diffDays, addDays } from './util.js';
+import { uuid, ymd, dayKey, diffDays, addDays, parseYmd, md } from './util.js';
 import { openCultures, clinicalCount, endOpenMeds, todayClinical, cultureTitle, medFinalLabel, cultureOpen, cultureDue, medFinal, endMed } from './meds.js';
 import { endOpenFeeds } from './nutrition.js';
 
@@ -400,6 +400,44 @@ export function defaultSteps(label, remembered = {}) {
   return /(Xp|XP|X線|レントゲン|CT|MRI|エコー|心電図|ECG|採血|血液検査|コンサル)|検査$/i.test(name) ? 3 : 2;
 }
 
+// ---- 時刻つきの TODO（0.17.0〜） ----
+// t.dueAt：その時刻（ms）。「未」のあいだだけ時刻を出して、その時刻に通知する（オーダー済・済・なしになったら出さない）
+export const hasTime = (t) => !!(t && t.dueAt) && t.state === 'todo';
+export const timeLate = (t, now = Date.now()) => hasTime(t) && t.dueAt <= now;
+export const clockOf = (ms) => { const d = new Date(ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// 表示：今日なら「16:00」、明日なら「明日 9:00」、ほかは「12/5 9:00」
+export function timeText(ms, now = Date.now()) {
+  const d = ymd(new Date(ms));
+  const t0 = ymd(new Date(now));
+  if (d === t0) return clockOf(ms);
+  if (d === addDays(t0, 1)) return `明日 ${clockOf(ms)}`;
+  return `${md(d)} ${clockOf(ms)}`;
+}
+// 時刻の指定 → その時刻（ms）。spec：{ h, m }（何時何分）か { rel: 分 }（◯分後）。day：日付を書いたとき（YYYY-MM-DD）
+// 日付なしの「何時」は、今から6時間前〜18時間後のうちのその時刻（夜勤中の「2時」は今夜、16時を少し過ぎて「16時」なら今日の16時）
+export function timeAt(spec, day = null, now = Date.now()) {
+  if (!spec) return null;
+  if (spec.rel != null) return day || !(Number(spec.rel) > 0) ? null : now + Math.round(Number(spec.rel)) * 60000;
+  const h = Number(spec.h);
+  const m = Number(spec.m) || 0;
+  if (!(h >= 0 && h <= 24 && m >= 0 && m < 60)) return null;
+  const d = day ? parseYmd(day) : new Date(now);
+  d.setHours(h, m, 0, 0);
+  let at = d.getTime();
+  if (day) return at;
+  while (at < now - 6 * 3600000) at += 86400000;
+  while (at >= now + 18 * 3600000) at -= 86400000;
+  return at;
+}
+// タスクの日付を変える。時刻があれば、同じ時刻のまま新しい日へ（日付を外したら、近いほうのその時刻）
+export function moveTaskDate(t, date) {
+  if (t.dueAt) {
+    const o = new Date(t.dueAt);
+    t.dueAt = timeAt({ h: o.getHours(), m: o.getMinutes() }, date || null);
+  }
+  t.dueDate = date || null;
+}
+
 // 丸いチェックを押したときの次の状態：未 → 次の段階、済 → 1つ戻す、なし → 未
 export function quickNext(t) {
   if (t.state === 'done') return t.steps === 3 ? 'ordered' : 'todo';
@@ -408,11 +446,12 @@ export function quickNext(t) {
 }
 
 // ---- まとめて足す（0.11.0〜：まとめてTODO・1行で入れる・TODO のセット） ----
-// items：[{ label, steps, dates: null か ['YYYY-MM-DD', …], blood }]
+// items：[{ label, steps, dates: null か ['YYYY-MM-DD', …], blood, time }]
 // dates が null なら今日のタスク（日付なし）。日付つきは3段階なら「オーダー済」から（カレンダーと同じ）
 // 同じ日に同じ名前のタスク（未・待ち）がもうあれば足さない。採血（入院患者）は「今日の採血」の予定日にする
+// time（0.17.0〜、{ h, m } か { rel }）：時刻つきは「未」から。同じ日に同じ名前の「未」があれば、それに時刻を付ける（採血も時刻つきならタスク）
 const sameName = (s) => String(s || '').normalize('NFKC').trim();
-export function addPlanItems(p, items, key = dayKey()) {
+export function addPlanItems(p, items, key = dayKey(), now = Date.now()) {
   const r = { added: 0, skipped: 0 };
   const group = p.location === 'inpatient' ? 'inpatient' : p.location === 'followup' ? 'followup' : 'er';
   const inp = p.location === 'inpatient';
@@ -421,6 +460,25 @@ export function addPlanItems(p, items, key = dayKey()) {
     if (!name) continue;
     const dates = it.dates ? [...new Set(it.dates)].filter((d) => d >= key).sort() : null;
     if (dates && !dates.length) continue;
+    if (it.time) {
+      const steps = it.steps === 3 ? 3 : 2;
+      for (const d of dates || [null]) {
+        const at = timeAt(it.time, d, now);
+        if (!at) { r.skipped++; continue; }
+        const todo = p.tasks.find((t) => sameName(t.label) === name && t.state === 'todo' && t.group !== 'admit'
+          && (d ? t.dueDate === d || (d === key && !t.dueDate) : !t.dueDate || t.dueDate <= key));
+        if (todo) {
+          if (todo.dueAt === at) { r.skipped++; continue; }
+          todo.dueAt = at;
+        } else {
+          const t = newTask({ label: it.label, steps, kind: taskKind(it.label), group, dueDate: d });
+          t.dueAt = at;
+          p.tasks.push(t);
+        }
+        r.added++;
+      }
+      continue;
+    }
     if (it.blood && inp) {
       const days = dates || [key];
       const cur = bloodDaysFrom(p, key);
@@ -464,6 +522,18 @@ export function expandSet(set, bases = null, key = dayKey()) {
   return out;
 }
 export const OFFSET_TEXT = (n) => (!n ? 'その日' : n === 1 ? '翌日' : `${n}日後`);
+// セットの使い先（0.17.0〜）：'er'＝救急外来（中身は全部「その日」）、'in'＝入院患者（前からのセットは入院）
+export const setWhere = (s) => (s && s.where === 'er' ? 'er' : 'in');
+export const setsFor = (sets, where) => (sets || []).filter((s) => setWhere(s) === where);
+export const whereOf = (p) => (p && p.location === 'inpatient' ? 'in' : 'er');
+// 救急外来のセットの見本（0.17.0 で1回だけ足す。中身は見本なので、使う人が直す前提）
+export const ER_SAMPLE_SETS = [
+  { name: '胸痛（見本）', items: [['心電図', 3], ['血液検査', 3], ['胸部Xp', 3], ['トロポニン再検', 3], ['心エコー', 3]] },
+  { name: '腹痛（見本）', items: [['血液検査', 3], ['尿検査', 3], ['腹部エコー', 3], ['腹部CT', 3]] },
+  { name: '発熱（見本）', items: [['血液検査', 3], ['血液培養2セット', 2], ['尿検査', 3], ['尿培養', 2], ['胸部Xp', 3]] },
+  { name: '意識障害（見本）', items: [['血糖', 2], ['血液ガス', 2], ['血液検査', 3], ['頭部CT', 3], ['心電図', 3]] },
+];
+export const erSampleSets = () => ER_SAMPLE_SETS.map((s) => ({ id: uuid(), name: s.name, where: 'er', items: s.items.map(([label, steps]) => ({ label, offset: 0, steps })) }));
 // セットの中身を短く（例：その日 採血・Xp ／ 翌日 採血）
 export function setSummary(set) {
   const by = new Map();
@@ -587,11 +657,14 @@ export function remainingItems(p, key = dayKey()) {
     if (bloodOpen(d.blood)) out.push({ type: 'daily', f: 'blood', label: '今日の採血', state: BLOOD[d.blood].text, tone: BLOOD[d.blood].tone });
   }
   const rank = (t) => (t.group === 'admit' ? 0 : GROUP_TITLES[t.group] ? 1 : 2);
-  const tasks = (p.tasks || []).filter((t) => t.state === 'todo' && isDueNow(t)).sort((a, b) => rank(a) - rank(b));
+  // 時刻つき（0.17.0〜）は時刻の早い順に前へ。時刻を過ぎたら赤（TODO のカードでは赤が上）
+  const tasks = (p.tasks || []).filter((t) => t.state === 'todo' && isDueNow(t)).sort((a, b) => rank(a) - rank(b) || (a.dueAt || Infinity) - (b.dueAt || Infinity));
+  const now = Date.now();
   for (const t of tasks) {
     const sub = t.group === 'admit' ? '入院の手続き' : GROUP_TITLES[t.group] || '';
     const late = t.dueDate && t.dueDate < today();
-    out.push({ type: 'task', id: t.id, label: t.label, sub, state: late ? '期限切れ' : '未', tone: late ? 'r' : 'b' });
+    const tl = t.dueAt ? timeText(t.dueAt, now) : '';
+    out.push({ type: 'task', id: t.id, label: t.label, sub, state: late ? '期限切れ' : tl || '未', tone: late || timeLate(t, now) ? 'r' : 'b' });
   }
   const c = todayClinical(p);
   for (const x of c.cultures) out.push({ type: 'culture', id: x.id, label: `${cultureTitle(x)} 確認`, state: x.due < today() ? '確認日超え' : '確認', tone: x.due < today() ? 'r' : 'b' });
@@ -674,7 +747,7 @@ export function postponeItem(p, it, until) {
   if (it.type === 'task') {
     const t = (p.tasks || []).find((x) => x.id === it.id);
     if (!t) return false;
-    t.dueDate = until;
+    moveTaskDate(t, until);
     return true;
   }
   if (it.type === 'ic') { snoozeIc(p, until); return true; }
@@ -703,7 +776,7 @@ export function tomorrowItems(p, key = dayKey()) {
     if (!isOpen(t) || t.dueDate !== t1 || isDueNow(t)) continue;
     const sub = t.group === 'admit' ? '入院の手続き' : GROUP_TITLES[t.group] || '';
     const ordered = t.state === 'ordered' || t.state === 'resulted';
-    out.push({ type: 'task', id: t.id, label: t.label, sub, state: ordered ? 'オーダー済' : '未', tone: ordered ? 'a' : 'b' });
+    out.push({ type: 'task', id: t.id, label: t.label, sub, state: ordered ? 'オーダー済' : hasTime(t) ? clockOf(t.dueAt) : '未', tone: ordered ? 'a' : 'b' });
   }
   for (const c of p.cultures || []) {
     if (cultureOpen(c) && c.due === t1 && !cultureDue(c)) out.push({ type: 'culture', id: c.id, label: `${cultureTitle(c)} 確認`, state: '確認', tone: 'b' });

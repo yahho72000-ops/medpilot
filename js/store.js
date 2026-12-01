@@ -1,7 +1,7 @@
 // データの読み書きとアプリ全体の状態
 
 import { openDB, get, getAll, put, del, deleteDB } from './db.js';
-import { DEFAULT_TEMPLATES, migrateResulted } from './model.js';
+import { DEFAULT_TEMPLATES, migrateResulted, erSampleSets } from './model.js';
 import { defaultLabItems } from './labs.js';
 import { defaultFavMeds, upgradeFavMeds } from './meds.js';
 import { defaultFavFeeds, DEFAULT_DIET_FORMS, DEFAULT_DIET_TYPES } from './nutrition.js';
@@ -57,6 +57,16 @@ export function upgradeTemplates(tpl, settings) {
   return changed;
 }
 
+// 救急外来のセットの見本（0.17.0〜）を1回だけ足す（消した人にはもう足さない）
+export function upgradeTaskSets(sets, settings) {
+  const done = settings.upgrades || (settings.upgrades = []);
+  if (done.includes('erSets')) return false;
+  const names = new Set(sets.map((s) => String(s.name).normalize('NFKC').trim()));
+  for (const s of erSampleSets()) if (!names.has(s.name.normalize('NFKC'))) sets.push(s);
+  done.push('erSets');
+  return true;
+}
+
 export async function init() {
   state.mainDb = await openDB(MAIN_DB);
   for (const k of META_KEYS) state.meta[k] = await get(state.mainDb, 'meta', k);
@@ -78,6 +88,7 @@ export async function init() {
   if (!state.meta.diet) state.meta.diet = { forms: [...DEFAULT_DIET_FORMS], types: [...DEFAULT_DIET_TYPES] };
   if (!state.meta.backupInfo) state.meta.backupInfo = { lastAt: null };
   if (!Array.isArray(state.meta.taskSets)) state.meta.taskSets = [];
+  if (upgradeTaskSets(state.meta.taskSets, state.meta.settings)) { await saveMeta('taskSets'); await saveMeta('settings'); }
   if (!state.meta.notifyQueue) state.meta.notifyQueue = [];
   if (!state.meta.notifyState) state.meta.notifyState = { morning: {} };
   await openData(!!state.meta.settings.demo);

@@ -6,10 +6,18 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.16.0';
+export const APP_VERSION = '0.17.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.17.0',
+    items: [
+      'TODO に時刻を付けられます（30分後・1時間後・2時間後・何時）。その時刻に通知、過ぎたら赤',
+      '救急外来でも TODO のセット（「＋ タスクを追加」と「すぐ登録」）。見本を4つ入れました（名前に「見本」）',
+      '「1行で入れる」で救急外来の人も（あだ名かブース番号「3番」）。「16時」「30分後」も書けます',
+    ],
+  },
   {
     v: '0.16.0',
     items: [
