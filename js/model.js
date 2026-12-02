@@ -747,25 +747,23 @@ export function markAllDone(p, key = dayKey()) {
   return { done, left };
 }
 
-// ---- 全部済にする（0.18.0〜・TODO の画面。休みの日・忙しかった日に、全員分を1回で） ----
-// タスク（未・結果待ち）→ 済（3段階は確認済）、回診（担当）→ 済、採血 あり（確認未）→ 確認済
-// 記録が変わるもの（家族IC・抗菌薬・培養・デバイス）と採血 未確認は残す。明日以降の予定はそのまま
+// ---- 全部済にする（0.18.0〜・TODO の画面。休みの日・忙しかった日に） ----
+// 0.21.0〜 見出し（入院（担当）・入院（担当外）・救急外来）ごとにも押せる。今日の TODO に出ているものだけ：
+// タスク（期限切れも）→ 済（3段階は確認済）、回診（担当）→ 済、今日の採血・今日の Xp → 確認済（未確認も。ユーザー：「血液検査とかX線とかもすべて」）
+// 残すもの：記録が変わるもの（家族IC・抗菌薬・培養・デバイス）。明日以降の予定と結果待ち（TODO に出ていない）はそのまま
 // { done, left } を返す。apply=false なら数えるだけ
 export function markEverythingDone(p, key = dayKey(), apply = true) {
-  const target = (t) => isOpen(t) && isDueNow(t) && t.kind !== 'ic' && (t.state === 'todo' || t.state === 'ordered' || t.state === 'resulted');
-  const isTarget = (it) => (it.type === 'task' && (p.tasks || []).some((t) => t.id === it.id && target(t)))
-    || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key)[it.f] === 'yes'));
-  const left = remainingItems(p, key).filter((it) => !isTarget(it)).length;
   let done = 0;
-  for (const t of p.tasks || []) {
-    if (!target(t)) continue;
-    if (apply) setState(t, 'done');
-    done++;
-  }
-  if (p.location === 'inpatient') {
-    const d = dailyGet(p, key);
-    if (d.visit === 'todo' && isMine(p)) { if (apply) dailySet(p, 'visit', 'done', key); done++; }
-    for (const f of CHECK_FIELDS) if (d[f] === 'yes') { if (apply) dailySet(p, f, 'done', key); done++; }
+  let left = 0;
+  for (const it of remainingItems(p, key)) {
+    const t = it.type === 'task' ? (p.tasks || []).find((x) => x.id === it.id) : null;
+    if (t && t.kind !== 'ic') {
+      if (apply) setState(t, 'done');
+      done++;
+    } else if (it.type === 'daily') {
+      if (apply) dailySet(p, it.f, 'done', key);
+      done++;
+    } else left++;
   }
   return { done, left };
 }

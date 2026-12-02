@@ -913,22 +913,24 @@ export const patientActions = {
     render();
     ui.toast(`${t.label}：${M.clockOf(t.dueAt)}${N.canNotify() ? ' に通知します' : ' にしました'}`, async () => { t.dueAt = before; await savePatient(p); render(); });
   },
-  // TODO の画面の「全部済にする」（0.18.0〜）：全員・担当の入院患者だけ・救急外来だけ から選ぶ
-  async bulkAllDone() {
+  // TODO の画面の「全部済にする」（0.18.0〜・全員）と、見出しの「全部済」（0.21.0〜・data-g = mine｜other｜er）
+  // 今日の TODO に出ているものだけ（採血・Xp も確認済に）。家族IC・抗菌薬・培養・デバイスは残す
+  async bulkAllDone(ds) {
     const key = dayKey();
-    const er = state.patients.filter((p) => p.location === 'er');
     const inp = state.patients.filter((p) => p.location === 'inpatient');
-    const groups = { all: [...er, ...inp], mine: inp.filter(M.isMine), er };
-    const count = (ps) => ps.reduce((n, p) => n + M.markEverythingDone(p, key, false).done, 0);
-    const opts = [['all', '全員'], ['mine', '担当の入院患者だけ'], ['er', '救急外来だけ']]
-      .map(([v, l]) => ({ v, n: count(groups[v]), l }))
-      .filter((x) => x.n > 0)
-      .map((x, i) => ({ v: x.v, label: `${x.l}（${x.n}件）`, tone: i === 0 ? 'btn' : 'btn2' }));
-    if (!opts.length) return ui.toast('済にできるものはありません');
-    const v = await ui.choose('全部済にしますか？', 'タスク（結果待ちも確認済に）・回診・今日の採血（あり）を済にします。<br>家族IC・抗菌薬・培養・デバイス・採血 未確認は残します（記録が変わるので）。<br>あとで「元に戻す」で戻せます。', opts);
+    const other = inp.filter((p) => !M.isMine(p));
+    const sets = {
+      mine: [other.length ? '入院（担当）' : '入院患者', inp.filter(M.isMine)],
+      other: ['入院（担当外）', other],
+      er: ['救急外来', state.patients.filter((p) => p.location === 'er')],
+    };
+    const [name, list] = sets[ds.g] || ['全員', state.patients.filter((p) => p.location === 'er' || p.location === 'inpatient')];
+    const n = list.reduce((s, p) => s + M.markEverythingDone(p, key, false).done, 0);
+    if (!n) return ui.toast('済にできるものはありません');
+    const v = await ui.choose(`${name}の TODO を全部済にしますか？`, '今日の TODO に出ているもの（タスク・回診・今日の採血・今日の Xp）を済にします。<br>明日以降の予定はそのまま。家族IC・抗菌薬・培養・デバイスは残します（記録が変わるので）。<br>あとで「元に戻す」で戻せます。', [{ v: 'ok', label: `済にする（${n}件）`, tone: 'btn' }]);
     if (!v) return;
-    const left = groups[v].reduce((n, p) => n + M.markEverythingDone(p, key, false).left, 0);
-    const ps = groups[v].filter((p) => M.markEverythingDone(p, key, false).done > 0);
+    const left = list.reduce((s, p) => s + M.markEverythingDone(p, key, false).left, 0);
+    const ps = list.filter((p) => M.markEverythingDone(p, key, false).done > 0);
     const snaps = ps.map((p) => [p, JSON.parse(JSON.stringify({ tasks: p.tasks, daily: p.daily || {} }))]);
     let done = 0;
     for (const p of ps) {
@@ -938,7 +940,7 @@ export const patientActions = {
       await savePatient(p);
     }
     render();
-    ui.toast(`${done}件を済にしました${left ? `（家族ICなど ${left}件は残しました）` : ''}`, async () => {
+    ui.toast(`${name}：${done}件を済にしました${left ? `（家族ICなど ${left}件は残しました）` : ''}`, async () => {
       for (const [p, s] of snaps) { p.tasks = s.tasks; p.daily = s.daily; await savePatient(p); }
       render();
     });

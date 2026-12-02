@@ -939,16 +939,16 @@ async function run() {
     const dry = M.markEverythingDone(e, K0, false);
     const unchanged = e.tasks.every((t) => t.state !== 'done');
     const r = M.markEverythingDone(e, K0);
-    eq('全部済：タスクと結果待ちは済・家族IC と明日以降は残す・数えるだけでは変えない', [dry.done, unchanged, r.done, r.left, e.tasks.map((t) => [t.label, t.state])], [4, true, 4, 1, [['血液検査', 'done'], ['画像', 'done'], ['心電図', 'done'], ['コンサルト', 'done'], ['家族IC', 'todo'], ['CT', 'todo']]]);
+    eq('全部済：今日の TODO のタスクは済・結果待ち（TODO に出ない）と家族IC と明日以降は残す・数えるだけでは変えない', [dry.done, unchanged, r.done, r.left, e.tasks.map((t) => [t.label, t.state])], [3, true, 3, 1, [['血液検査', 'done'], ['画像', 'ordered'], ['心電図', 'done'], ['コンサルト', 'done'], ['家族IC', 'todo'], ['CT', 'todo']]]);
     const ip = M.newPatient({ code: 'AI', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
     ip.lastICDate = addDays(ymd(), -9);
     M.dailySet(ip, 'blood', 'yes', K0);
     ip.tasks.push(M.newTask({ label: '創部', steps: 2, group: 'inpatient' }));
     const ri = M.markEverythingDone(ip, K0);
-    eq('全部済：回診・採血（あり）は済、家族IC は残す（記録を変えない）', [ri.done, ri.left, M.dailyGet(ip, K0).visit, M.dailyGet(ip, K0).blood, ip.lastICDate], [3, 2, 'done', 'done', addDays(ymd(), -9)]);
+    eq('全部済：回診・採血・Xp は済、家族IC は残す（記録を変えない）', [ri.done, ri.left, M.dailyGet(ip, K0).visit, M.dailyGet(ip, K0).blood, M.dailyGet(ip, K0).xp, ip.lastICDate], [4, 1, 'done', 'done', 'done', addDays(ymd(), -9)]);
     const op = M.newPatient({ code: 'AO', location: 'inpatient', ward: '4E', admitDate: ymd(), mine: false }, M.DEFAULT_TEMPLATES);
     const ro = M.markEverythingDone(op, K0);
-    eq('全部済：採血 未確認は残す・担当外の回診はさわらない', [ro.done, ro.left, M.dailyGet(op, K0).blood, M.dailyGet(op, K0).visit], [0, 2, 'unknown', 'todo']);
+    eq('全部済（0.21.0〜）：採血・Xp 未確認も確認済に・担当外の回診はさわらない', [ro.done, ro.left, M.dailyGet(op, K0).blood, M.dailyGet(op, K0).xp, M.dailyGet(op, K0).visit], [2, 0, 'done', 'done', 'todo']);
     const ep = M.newPatient({ code: 'AL', location: 'er' }, M.DEFAULT_TEMPLATES);
     const tl = M.newTask({ label: '再評価', steps: 2, group: 'er' });
     tl.dueAt = Date.now() - 60000;
@@ -992,7 +992,7 @@ async function run() {
     xp.tasks.push(M.newTask({ label: 'Xp', steps: 3, group: 'inpatient', dueDate: addDays(ymd(), 2) }));
     eq('今日の Xp：明日以降の Xp の予定だけなら、今日は確認を出す', M.dailyGet(xp, K0).xp, 'unknown');
     M.dailySet(xp, 'xp', 'yes', K0);
-    eq('今日の Xp：あり（確認未）は待ち、全部済で確認済に', [M.canMarkDone(xp, M.remainingItems(xp, K0).find((it) => it.f === 'xp'), K0), M.markEverythingDone(xp, K0).done, M.dailyGet(xp, K0).xp], [true, 1, 'done']);
+    eq('今日の Xp：あり（確認未）は待ち、全部済で確認済に（採血 未確認も）', [M.canMarkDone(xp, M.remainingItems(xp, K0).find((it) => it.f === 'xp'), K0), M.markEverythingDone(xp, K0).done, M.dailyGet(xp, K0).xp, M.dailyGet(xp, K0).blood], [true, 2, 'done', 'done']);
     eq('今日の Xp：済んだものに出る', M.doneTodayItems(xp, K0).filter((it) => it.f === 'xp').map((it) => it.state), ['あり（確認済）']);
     const xe = M.newPatient({ code: 'XE', location: 'er' }, M.DEFAULT_TEMPLATES);
     ok('今日の Xp：救急外来の人には出さない', !M.remainingItems(xe, K0).some((it) => it.type === 'daily'));
@@ -1001,6 +1001,21 @@ async function run() {
     const gs = todoGroups([mk('E1', 'er'), mk('O1', 'inpatient', false), mk('M1', 'inpatient', true)]);
     eq('TODO の順：入院（担当）→ 入院（担当外）→ 救急外来', gs.map((g) => [g.title, g.list.map((p) => p.code)]), [['入院（担当）', ['M1']], ['入院（担当外）', ['O1']], ['救急外来', ['E1']]]);
     eq('TODO の順：担当外がいなければ「入院患者」', todoGroups([mk('M1', 'inpatient', true)])[0].title, '入院患者');
+  });
+
+  // ---- 0.21.0：見出しごとの「全部済」（今日の分だけ。採血・Xp も） ----
+  withNoon(() => {
+    const K0 = dayKey();
+    eq('見出しの組：担当・担当外・救急外来の印', todoGroups([]).map((g) => g.key), ['mine', 'other', 'er']);
+    const p = M.newPatient({ code: 'SD', location: 'inpatient', ward: '4E', admitDate: addDays(ymd(), -3) }, M.DEFAULT_TEMPLATES);
+    const late = M.newTask({ label: '創部', steps: 2, group: 'inpatient', dueDate: addDays(ymd(), -1) });
+    const fut = M.newTask({ label: '採血', steps: 3, group: 'inpatient', dueDate: addDays(ymd(), 2) });
+    const wait = { ...M.newTask({ label: 'CT', steps: 3, group: 'inpatient' }), state: 'ordered' };
+    p.tasks.push(late, fut, wait);
+    M.markEverythingDone(p, K0);
+    eq('全部済：期限切れは済・明日以降の採血と結果待ちはそのまま', [late.state, fut.state, wait.state], ['done', 'todo', 'ordered']);
+    eq('全部済：済んだあとは今日の TODO に何も残らない（家族IC などがなければ）', M.remainingItems(p, K0).length, 0);
+    ok('全部済：済んだものに 採血・Xp が出る', ['今日の採血', '今日の Xp'].every((l) => M.doneTodayItems(p, K0).some((it) => it.label === l)));
   });
   eq('追加ボタン：名前がなければ「追加する」・今日・日付・時刻', [
     addLabel({ name: '' }),

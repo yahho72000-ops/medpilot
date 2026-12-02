@@ -6,10 +6,18 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.20.0';
+export const APP_VERSION = '0.21.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.21.0',
+    items: [
+      'TODO 画面の見出しごと（入院の担当・担当外・救急外来）に「全部済」ボタン',
+      '全部済は今日の分だけ。今日の採血・今日の Xp も、未確認のままでも確認済にします（明日以降の予定はそのまま）',
+      '家族IC・抗菌薬・培養・デバイスは記録が変わるので残します。押したあと「元に戻す」で戻せます',
+    ],
+  },
   {
     v: '0.20.0',
     items: [

@@ -100,7 +100,9 @@ export function todoView(list, sub = (p) => '', { doneText = '残りの TODO は
       const cs = g.list.map(cardOf).filter((x) => x.items.length);
       if (!cs.length) return '';
       const n = cs.reduce((s, x) => s + x.items.length, 0);
-      return `<div class="todo-sec"><span class="todo-sec-t">${esc(g.title)}</span><span class="muted">${cs.length}人・残り ${n}</span><span class="todo-sec-line" aria-hidden="true"></span></div>${cs.map(cardHtml).join('')}`;
+      // 見出しの「全部済」（0.21.0〜）：この組の今日の TODO を全部済に（済にできるものがあるときだけ）
+      const all = g.key && cs.some(({ p }) => M.markEverythingDone(p, dayKey(), false).done) ? `<button class="mini sec-all" data-act="bulkAllDone" data-g="${g.key}">全部済</button>` : '';
+      return `<div class="todo-sec"><span class="todo-sec-t">${esc(g.title)}</span><span class="muted">${cs.length}人・残り ${n}</span><span class="todo-sec-line" aria-hidden="true"></span>${all}</div>${cs.map(cardHtml).join('')}`;
     }).join('')
     : cards.map(cardHtml).join('');
   return `${body}
@@ -160,7 +162,7 @@ export function todoGroups(patients = state.patients) {
   const inp = M.sortInpatients(patients.filter((p) => p.location === 'inpatient'), (state.meta.settings || {}).inpatientSort || 'days');
   const mine = inp.filter(M.isMine);
   const other = inp.filter((p) => !M.isMine(p));
-  return [{ title: other.length ? '入院（担当）' : '入院患者', list: mine }, { title: '入院（担当外）', list: other }, { title: '救急外来', list: er }];
+  return [{ key: 'mine', title: other.length ? '入院（担当）' : '入院患者', list: mine }, { key: 'other', title: '入院（担当外）', list: other }, { key: 'er', title: '救急外来', list: er }];
 }
 export const todoAllScreen = {
   render(params = {}) {
@@ -173,9 +175,11 @@ export const todoAllScreen = {
       ? `${tomorrowView(inp, whereText)}<div class="muted small center">明日の予定は入院患者だけです</div>`
       : todoView(all, (p) => (p.location === 'er' ? '' : `入院${M.hospitalDay(p)}日目`), { doneText: '救急外来・入院患者とも、残りの TODO はありません。', postpone: inp.length ? 'all' : '', groups });
     // 「片付ける」（0.16.0〜）：残りを1件ずつ（今日の残りがあるときだけ）
-    // 「全部済にする」（0.18.0〜）：休みの日・忙しかった日に、全員分を1回で（済にできるものがあるときだけ）
+    // 「全部済にする（全員）」（0.18.0〜）：休みの日・忙しかった日に、全員分を1回で
+    // 0.21.0〜 見出しごとにも「全部済」があるので、済にできる組が2つ以上のときだけ出す
     const tidy = day === 'today' && n ? '<button class="btn2 tidy-go" data-act="tidyStart">片付ける（1件ずつ）</button>' : '';
-    const bulk = day === 'today' && all.some((p) => M.markEverythingDone(p, dayKey(), false).done) ? '<button class="btn2" data-act="bulkAllDone">全部済にする</button>' : '';
+    const clearable = groups.filter((g) => g.list.some((p) => M.markEverythingDone(p, dayKey(), false).done)).length;
+    const bulk = day === 'today' && clearable >= 2 ? '<button class="btn2" data-act="bulkAllDone" data-g="all">全部済（全員）</button>' : '';
     return `${header(`TODO　残り ${n}`, 'メニュー')}
       ${dayToggle(day, M.tomorrowCount(inp))}
       ${tidy || bulk ? `<div class="todo-tools">${tidy}${bulk}</div>` : ''}

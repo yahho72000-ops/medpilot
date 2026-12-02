@@ -849,3 +849,7 @@ html.neo[data-theme="light"] .pill.set { color: #0b7f8a; }
 .add-row .btn { display: flex; align-items: center; justify-content: center; }
 .al-n { flex: 0 1 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-w { flex: 0 0 auto; white-space: pre; }
+
+/* ---- 0.21.0：TODO の見出しごとの「全部済」 ---- */
+.todo-sec .sec-all { flex: none; margin-left: 0; white-space: nowrap; font-weight: 700; }
+.todo-sec { min-height: 34px; }
