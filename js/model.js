@@ -664,7 +664,8 @@ export function remainingItems(p, key = dayKey()) {
     const sub = t.group === 'admit' ? '入院の手続き' : GROUP_TITLES[t.group] || '';
     const late = t.dueDate && t.dueDate < today();
     const tl = t.dueAt ? timeText(t.dueAt, now) : '';
-    out.push({ type: 'task', id: t.id, label: t.label, sub, state: late ? '期限切れ' : tl || '未', tone: late || timeLate(t, now) ? 'r' : 'b' });
+    const tLate = timeLate(t, now);
+    out.push({ type: 'task', id: t.id, label: t.label, sub, state: late ? '期限切れ' : tl || '未', tone: late || tLate ? 'r' : 'b', timeLate: tLate });
   }
   const c = todayClinical(p);
   for (const x of c.cultures) out.push({ type: 'culture', id: x.id, label: `${cultureTitle(x)} 確認`, state: x.due < today() ? '確認日超え' : '確認', tone: x.due < today() ? 'r' : 'b' });
@@ -709,6 +710,29 @@ export function markAllDone(p, key = dayKey()) {
       endMed((p.meds || []).find((x) => x.id === it.id), ymd());
       done++;
     }
+  }
+  return { done, left };
+}
+
+// ---- 全部済にする（0.18.0〜・TODO の画面。休みの日・忙しかった日に、全員分を1回で） ----
+// タスク（未・結果待ち）→ 済（3段階は確認済）、回診（担当）→ 済、採血 あり（確認未）→ 確認済
+// 記録が変わるもの（家族IC・抗菌薬・培養・デバイス）と採血 未確認は残す。明日以降の予定はそのまま
+// { done, left } を返す。apply=false なら数えるだけ
+export function markEverythingDone(p, key = dayKey(), apply = true) {
+  const target = (t) => isOpen(t) && isDueNow(t) && t.kind !== 'ic' && (t.state === 'todo' || t.state === 'ordered' || t.state === 'resulted');
+  const isTarget = (it) => (it.type === 'task' && (p.tasks || []).some((t) => t.id === it.id && target(t)))
+    || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key).blood === 'yes'));
+  const left = remainingItems(p, key).filter((it) => !isTarget(it)).length;
+  let done = 0;
+  for (const t of p.tasks || []) {
+    if (!target(t)) continue;
+    if (apply) setState(t, 'done');
+    done++;
+  }
+  if (p.location === 'inpatient') {
+    const d = dailyGet(p, key);
+    if (d.visit === 'todo' && isMine(p)) { if (apply) dailySet(p, 'visit', 'done', key); done++; }
+    if (d.blood === 'yes') { if (apply) dailySet(p, 'blood', 'done', key); done++; }
   }
   return { done, left };
 }

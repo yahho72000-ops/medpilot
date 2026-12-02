@@ -17,6 +17,7 @@ import * as O from './oxygen.js';
 import * as Q from './quickline.js';
 import { cmpVersion, unseenNotes, WHATS_NEW, APP_VERSION } from './version.js';
 import { tidyQueue, applyTidy } from './screens/tidy.js';
+import { checkBtn } from './screens/common.js';
 
 const results = [];
 const eq = (name, got, want) => results.push({ name, ok: JSON.stringify(got) === JSON.stringify(want), got, want });
@@ -925,6 +926,33 @@ async function run() {
     eq('時刻の通知：済にしたら出さない', [...timedWanted([wp], T0, 0).keys()].length, 0);
     eq('時刻の通知：時刻を変えたら別の通知（前の予約は取り消される）', (() => { M.setState(w1, 'todo'); const a = [...timedWanted([wp], T0, 0).keys()][0]; w1.dueAt += 1800000; const b = [...timedWanted([wp], T0, 0).keys()][0]; return a !== b; })(), true);
   }
+
+  // ---- 0.18.0：全部済にする・＋30分・なしにも ✓ ----
+  withNoon(() => {
+    const K0 = dayKey();
+    const e = M.newPatient({ code: 'AE', location: 'er' }, M.DEFAULT_TEMPLATES);
+    e.tasks.find((t) => t.label === '画像').state = 'ordered';
+    e.tasks.push(M.newTask({ label: 'CT', steps: 3, group: 'er', dueDate: addDays(ymd(), 2) }));
+    const dry = M.markEverythingDone(e, K0, false);
+    const unchanged = e.tasks.every((t) => t.state !== 'done');
+    const r = M.markEverythingDone(e, K0);
+    eq('全部済：タスクと結果待ちは済・家族IC と明日以降は残す・数えるだけでは変えない', [dry.done, unchanged, r.done, r.left, e.tasks.map((t) => [t.label, t.state])], [4, true, 4, 1, [['血液検査', 'done'], ['画像', 'done'], ['心電図', 'done'], ['コンサルト', 'done'], ['家族IC', 'todo'], ['CT', 'todo']]]);
+    const ip = M.newPatient({ code: 'AI', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
+    ip.lastICDate = addDays(ymd(), -9);
+    M.dailySet(ip, 'blood', 'yes', K0);
+    ip.tasks.push(M.newTask({ label: '創部', steps: 2, group: 'inpatient' }));
+    const ri = M.markEverythingDone(ip, K0);
+    eq('全部済：回診・採血（あり）は済、家族IC は残す（記録を変えない）', [ri.done, ri.left, M.dailyGet(ip, K0).visit, M.dailyGet(ip, K0).blood, ip.lastICDate], [3, 1, 'done', 'done', addDays(ymd(), -9)]);
+    const op = M.newPatient({ code: 'AO', location: 'inpatient', ward: '4E', admitDate: ymd(), mine: false }, M.DEFAULT_TEMPLATES);
+    const ro = M.markEverythingDone(op, K0);
+    eq('全部済：採血 未確認は残す・担当外の回診はさわらない', [ro.done, ro.left, M.dailyGet(op, K0).blood, M.dailyGet(op, K0).visit], [0, 1, 'unknown', 'todo']);
+    const ep = M.newPatient({ code: 'AL', location: 'er' }, M.DEFAULT_TEMPLATES);
+    const tl = M.newTask({ label: '再評価', steps: 2, group: 'er' });
+    tl.dueAt = Date.now() - 60000;
+    ep.tasks.push(tl);
+    ok('＋30分：時刻を過ぎたタスクに印', M.remainingItems(ep, K0).find((x) => x.id === tl.id).timeLate === true);
+  });
+  ok('なしにも ✓（未には出さない）', checkBtn({ id: 'x' }, 'task', '', 'none').includes('✓') && !checkBtn({ id: 'x' }, 'task', '', '').includes('✓'));
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

@@ -138,9 +138,10 @@ function bars(t) {
 const clock = (ms) => { const d = new Date(ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 // 行の左の丸いチェック（0.10.2〜）。押すと1タップで済・次の段階へ（quickCheck）
-// look：'' 未／'mid' 待ち（オーダー済など）／'on' 済／'none' なし
+// look：'' 未／'mid' 待ち（オーダー済など）／'on' 済／'none' なし（0.18.0〜 なしも ✓。終わったものとして見せる）
 export function checkBtn(p, k, attrs = '', look = '') {
-  return `<button class="tck ${look}" data-act="quickCheck" data-k="${k}" data-pid="${p.id}" ${attrs} aria-label="${look === 'on' ? '済（押すと戻す）' : 'チェック'}">${look === 'on' ? '✓' : ''}</button>`;
+  const fin = look === 'on' || look === 'none';
+  return `<button class="tck ${look}" data-act="quickCheck" data-k="${k}" data-pid="${p.id}" ${attrs} aria-label="${look === 'on' ? '済（押すと戻す）' : look === 'none' ? 'なし（押すと戻す）' : 'チェック'}">${fin ? '✓' : ''}</button>`;
 }
 export const taskLook = (t) => (t.state === 'done' ? 'on' : t.state === 'none' ? 'none' : t.state === 'todo' ? '' : 'mid');
 
@@ -154,7 +155,9 @@ export function taskRow(p, t, { readonly = false } = {}) {
   // 長押しで「削除しますか？」（0.15.0〜）
   const attrs = readonly ? '' : `data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}" data-lp="lpDelete"`;
   const ck = readonly ? '' : checkBtn(p, 'task', `data-tid="${t.id}"`, taskLook(t));
-  return `<div class="trow" ${attrs}>${ck}<div class="tlabel">${esc(t.label)}${due}${extra}</div><div class="tstate">${chip(s.text, s.tone)}${bars(t)}</div></div>`;
+  // 時刻を過ぎたら「＋30分」（0.18.0〜）
+  const plus = !readonly && M.timeLate(t) ? `<button class="mini tplus" data-act="plus30" data-pid="${p.id}" data-tid="${t.id}">＋30分</button>` : '';
+  return `<div class="trow" ${attrs}>${ck}<div class="tlabel">${esc(t.label)}${due}${extra}</div>${plus}<div class="tstate">${chip(s.text, s.tone)}${bars(t)}</div></div>`;
 }
 
 export function taskChip(t) {

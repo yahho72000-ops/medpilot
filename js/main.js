@@ -143,7 +143,8 @@ document.addEventListener('pointerdown', (e) => {
   lpCancel();
   lpFired = false;
   const el = e.target.closest('[data-lp]');
-  if (!el || ui.sheetOpen() || e.target.closest('.tck')) return;
+  // 小窓が開いているときは、小窓の中のもの（0.18.0〜 名前のボタン）だけ。丸いチェックと「＋30分」は長押しにしない
+  if (!el || (ui.sheetOpen() && !el.closest('#sheet-layer')) || e.target.closest('.tck, .tplus')) return;
   lpStart = { x: e.clientX, y: e.clientY };
   lpEl = el;
   el.classList.add('lp-hold');

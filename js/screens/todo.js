@@ -41,9 +41,10 @@ function itemCheck(p, it) {
 }
 
 function itemRow(p, it) {
-  // タスクは長押しで「削除しますか？」（0.15.0〜）
+  // タスクは長押しで「削除しますか？」（0.15.0〜）。時刻を過ぎたタスクは「＋30分」（0.18.0〜）
   const lp = it.type === 'task' ? ' data-lp="lpDelete"' : '';
-  return `<div class="trow" ${ACT[it.type](it)} data-pid="${p.id}"${lp}>${itemCheck(p, it)}<div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div><div class="tstate">${chip(it.state, it.tone)}</div></div>`;
+  const plus = it.type === 'task' && it.timeLate ? `<button class="mini tplus" data-act="plus30" data-pid="${p.id}" data-tid="${it.id}">＋30分</button>` : '';
+  return `<div class="trow" ${ACT[it.type](it)} data-pid="${p.id}"${lp}>${itemCheck(p, it)}<div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div>${plus}<div class="tstate">${chip(it.state, it.tone)}</div></div>`;
 }
 
 // ---- 今日済んだもの（0.15.0〜）：いちばん下に畳んで出す。▶ を押すと開く。行を押すと戻せる ----
@@ -60,7 +61,7 @@ function doneRow(p, it) {
   // 丸で戻せるのはタスク・回診・採血。ほかは行を押して選ぶ（印だけ）
   const ck = it.type === 'task' ? checkBtn(p, 'task', `data-tid="${it.id}"`, look)
     : it.type === 'daily' ? checkBtn(p, it.f, '', look)
-      : `<span class="tck ${look} static" aria-hidden="true">${look === 'on' ? '✓' : ''}</span>`;
+      : `<span class="tck ${look} static" aria-hidden="true">✓</span>`;
   return `<div class="trow done-row" ${DONE_ACT[it.type](p, it)}>${ck}<div class="tlabel">${esc(it.label)}</div><div class="tstate">${chip(it.state, it.tone)}</div></div>`;
 }
 export function doneSection(list) {
@@ -149,10 +150,12 @@ export const todoAllScreen = {
       ? `${tomorrowView(inp, whereText)}<div class="muted small center">明日の予定は入院患者だけです</div>`
       : todoView(all, whereText, { doneText: '救急外来・入院患者とも、残りの TODO はありません。', postpone: inp.length ? 'all' : '' });
     // 「片付ける」（0.16.0〜）：残りを1件ずつ（今日の残りがあるときだけ）
-    const tidy = day === 'today' && n ? '<button class="btn2 tidy-go" data-act="tidyStart">片付ける（1件ずつ 済・明日へ・削除）</button>' : '';
+    // 「全部済にする」（0.18.0〜）：休みの日・忙しかった日に、全員分を1回で（済にできるものがあるときだけ）
+    const tidy = day === 'today' && n ? '<button class="btn2 tidy-go" data-act="tidyStart">片付ける（1件ずつ）</button>' : '';
+    const bulk = day === 'today' && all.some((p) => M.markEverythingDone(p, dayKey(), false).done) ? '<button class="btn2" data-act="bulkAllDone">全部済にする</button>' : '';
     return `${header(`TODO　残り ${n}`, 'メニュー')}
       ${dayToggle(day, M.tomorrowCount(inp))}
-      ${tidy}
+      ${tidy || bulk ? `<div class="todo-tools">${tidy}${bulk}</div>` : ''}
       <div class="ppage">${body}</div>`;
   },
   actions: {

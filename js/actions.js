@@ -139,9 +139,22 @@ async function rememberTask(label, steps) {
 }
 
 // 前に入れた名前のボタン（0.15.0〜「整理」を押すと × が出て、押したボタンを消せる。名前を入れ直せばまた出る）
-const nameBtn = (act, s) => `<button class="pill" data-act="${act}" data-v="${esc(s)}" data-name="1">${esc(s)}<span class="x" aria-hidden="true">×</span></button>`;
+// 0.18.0〜 長押しでも消せる（元に戻すあり）。押すと名前が入るだけ（日付・時刻を選んで「追加する」）
+const nameBtn = (act, s) => `<button class="pill" data-act="${act}" data-v="${esc(s)}" data-name="1" data-lp="nameDel">${esc(s)}<span class="x" aria-hidden="true">×</span></button>`;
 const NAMES_EDIT = '<button class="pill pill-edit" data-act="namesEdit">整理</button>';
 const NAMES_HINT = '<div class="names-hint warn-a small">消したいボタンを押してください。名前を入れ直せば、また出ます。</div>';
+const NAMES_NOTE = '名前のボタンを押すと名前が入ります（長押しでボタンを消せます）。';
+// 名前のボタンを押したとき：名前を入れて、段階を合わせる（すぐには足さない）
+function pickName(name, el) {
+  const inp = $('#sheet-input');
+  if (!inp) return;
+  inp.value = name;
+  setStepsFor(name);
+  if ($('#ts-blood')) updateTaskSheet();
+  $$('.chips-row .pill[data-name], .chips-row .pill[data-preset]').forEach((b) => b.classList.toggle('on', b === el));
+  const err = $('#sheet-err');
+  if (err) err.textContent = '';
+}
 async function removeName(name, el) {
   const h = state.meta.history;
   h.tasks = (h.tasks || []).filter((x) => x !== name);
@@ -154,6 +167,21 @@ async function removeName(name, el) {
     const b = row.querySelector('.pill-edit');
     if (b) b.remove();
   }
+}
+// 長押しで消す（0.18.0〜）：すぐ消して、お知らせの「元に戻す」で戻せる
+async function deleteNameBtn(name, el) {
+  const h = state.meta.history;
+  const before = { tasks: (h.tasks || []).slice(), steps: { ...(h.taskSteps || {}) } };
+  const parent = el.parentNode;
+  const next = el.nextSibling;
+  el.classList.remove('on');
+  await removeName(name, el);
+  ui.toast(`「${name}」のボタンを消しました`, async () => {
+    h.tasks = before.tasks;
+    h.taskSteps = before.steps;
+    await saveMeta('history');
+    if (parent && parent.isConnected) parent.insertBefore(el, next && next.parentNode === parent ? next : parent.querySelector('.pill-edit'));
+  });
 }
 
 // ---- 時刻（0.17.0〜）：なし・30分後・1時間後・2時間後・時刻（何時何分） ----
@@ -197,7 +225,7 @@ async function taskSheet(p, { title = 'タスクを追加', withDate = false, de
   const html = `<div class="sheet-title">${esc(title)}</div>
     <label class="lbl" for="sheet-input">タスクの名前</label>
     <input id="sheet-input" type="text" autocomplete="off" placeholder="例：喀痰培養の提出">
-    ${sug.length || setBtns ? `<div class="chips-row">${setBtns}${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}<div class="muted small">名前のボタンを押すと、すぐ追加します。${setBtns ? '色の付いたボタンはセット（何個かまとめて）です。' : ''}</div>` : ''}
+    ${sug.length || setBtns ? `<div class="chips-row">${setBtns}${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}<div class="muted small">${sug.length ? NAMES_NOTE : ''}${setBtns ? '色の付いたボタンはセット（押すと、まとめてすぐ足します）。' : ''}</div>` : ''}
     <div class="lbl">段階（名前から自動で選びます）</div>
     ${stepsSeg(2)}
     ${timeRow()}
@@ -208,6 +236,7 @@ async function taskSheet(p, { title = 'タスクを追加', withDate = false, de
   const pr = ui.custom(html);
   watchSteps();
   watchTime();
+  $('#sheet-input').addEventListener('input', () => $$('.chips-row .pill.on').forEach((b) => b.classList.remove('on')));
   return pr;
 }
 
@@ -221,12 +250,12 @@ function taskSheetMulti({ title = 'タスクを追加' } = {}) {
   const setNames = new Set(taskSets().map((x) => x.name));
   const sug = (state.meta.history.tasks || []).filter((s) => !PRESETS.includes(s) && !M.isBloodName(s) && !setNames.has(s)).slice(0, 10);
   const sets = inSets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
-  const chips = PRESETS.map((s) => `<button class="pill" data-act="taskPreset" data-v="${esc(s)}">${esc(s)}</button>`).join('') + sug.map((s) => nameBtn('taskPreset', s)).join('');
+  const chips = PRESETS.map((s) => `<button class="pill" data-act="taskPreset" data-v="${esc(s)}" data-preset="1">${esc(s)}</button>`).join('') + sug.map((s) => nameBtn('taskPreset', s)).join('');
   const pr = ui.custom(`<div class="sheet-title">${esc(title)}</div>
     <label class="lbl" for="sheet-input">名前</label>
     <input id="sheet-input" type="text" autocomplete="off" placeholder="例：Xp、喀痰培養の提出">
     <div class="chips-row">${sets}${chips}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}
-    <div class="muted small" id="ts-quick">名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。${sets ? '色の付いたボタンはセット（何個かまとめて）です。' : ''}</div>
+    <div class="muted small" id="ts-quick">${NAMES_NOTE}日付・時刻を選んで「追加する」を押してください。${sets ? '色の付いたボタンはセット（今日ならすぐ足します）です。' : ''}</div>
     <div id="ts-blood" class="card small hidden">選んだ日の「今日の採血」が「あり（確認未）」になります（タスクにはなりません）。</div>
     <div id="ts-steps"><div class="lbl">段階（名前から自動で選びます）</div>
       ${stepsSeg(2)}</div>
@@ -242,11 +271,11 @@ function taskSheetMulti({ title = 'タスクを追加' } = {}) {
   watchTime();
   $('.seg[data-pick="when"]').addEventListener('picked', (e) => {
     $('#ts-cal').classList.toggle('hidden', e.detail.value !== 'dates');
-    const hasSets = taskSets().length > 0;
-    $('#ts-quick').textContent = e.detail.value === 'dates'
-      ? `名前のボタンは名前を入れるだけ。日を選んで「追加する」を押してください。${hasSets ? 'セットは、日を選んでから押すと、その日を「その日」にして足します。' : ''}`
-      : `名前のボタンを押すと、すぐ今日のタスクに足します（日を選ぶときは、先に下の「日付を選ぶ」を押してから）。${hasSets ? '色の付いたボタンはセット（何個かまとめて）です。' : ''}`;
+    const hasSets = inSets.length > 0;
+    $('#ts-quick').textContent = `${NAMES_NOTE}日付・時刻を選んで「追加する」を押してください。${!hasSets ? '' : e.detail.value === 'dates' ? 'セットは、日を選んでから押すと、その日を「その日」にして足します。' : '色の付いたボタンはセット（今日ならすぐ足します）です。'}`;
   });
+  // 名前を書きかえたら、選んでいた名前のボタンの色を消す
+  $('#sheet-input').addEventListener('input', () => $$('.chips-row .pill.on').forEach((b) => { if (!b.classList.contains('set')) b.classList.remove('on'); }));
   return pr;
 }
 
@@ -806,6 +835,47 @@ export const patientActions = {
     const p = P(ds);
     if (p) await allDoneFor(p);
   },
+  // 時刻を過ぎた行の「＋30分」（0.18.0〜）：今から30分後にする（その時刻に通知）
+  async plus30(ds) {
+    const p = P(ds);
+    const t = T(p, ds);
+    if (!t) return;
+    const before = t.dueAt || null;
+    t.dueAt = Math.ceil((Date.now() + 30 * 60000) / 60000) * 60000;
+    await savePatient(p);
+    render();
+    ui.toast(`${t.label}：${M.clockOf(t.dueAt)}${N.canNotify() ? ' に通知します' : ' にしました'}`, async () => { t.dueAt = before; await savePatient(p); render(); });
+  },
+  // TODO の画面の「全部済にする」（0.18.0〜）：全員・担当の入院患者だけ・救急外来だけ から選ぶ
+  async bulkAllDone() {
+    const key = dayKey();
+    const er = state.patients.filter((p) => p.location === 'er');
+    const inp = state.patients.filter((p) => p.location === 'inpatient');
+    const groups = { all: [...er, ...inp], mine: inp.filter(M.isMine), er };
+    const count = (ps) => ps.reduce((n, p) => n + M.markEverythingDone(p, key, false).done, 0);
+    const opts = [['all', '全員'], ['mine', '担当の入院患者だけ'], ['er', '救急外来だけ']]
+      .map(([v, l]) => ({ v, n: count(groups[v]), l }))
+      .filter((x) => x.n > 0)
+      .map((x, i) => ({ v: x.v, label: `${x.l}（${x.n}件）`, tone: i === 0 ? 'btn' : 'btn2' }));
+    if (!opts.length) return ui.toast('済にできるものはありません');
+    const v = await ui.choose('全部済にしますか？', 'タスク（結果待ちも確認済に）・回診・今日の採血（あり）を済にします。<br>家族IC・抗菌薬・培養・デバイス・採血 未確認は残します（記録が変わるので）。<br>あとで「元に戻す」で戻せます。', opts);
+    if (!v) return;
+    const left = groups[v].reduce((n, p) => n + M.markEverythingDone(p, key, false).left, 0);
+    const ps = groups[v].filter((p) => M.markEverythingDone(p, key, false).done > 0);
+    const snaps = ps.map((p) => [p, JSON.parse(JSON.stringify({ tasks: p.tasks, daily: p.daily || {} }))]);
+    let done = 0;
+    for (const p of ps) {
+      const timers = p.tasks.filter((t) => t.timer);
+      done += M.markEverythingDone(p, key).done;
+      for (const t of timers) if (!M.isOpen(t)) await N.clearTaskTimer(t);
+      await savePatient(p);
+    }
+    render();
+    ui.toast(`${done}件を済にしました${left ? `（家族ICなど ${left}件は残しました）` : ''}`, async () => {
+      for (const [p, s] of snaps) { p.tasks = s.tasks; p.daily = s.daily; await savePatient(p); }
+      render();
+    });
+  },
   // TODO のいちばん下の「今日済んだもの」を開く・畳む（開いているかは覚えておく）
   async doneToggle() {
     const s = state.meta.settings;
@@ -857,11 +927,14 @@ export const patientActions = {
     ui.toast(`${r.label}を足しました`, async () => { p.tasks = p.tasks.filter((x) => x !== t); await savePatient(p); render(); });
   },
 
-  // 名前のボタン（救急外来・フォローの小窓）：押したらすぐ追加
+  // 名前のボタン（救急外来・フォローの小窓）：0.18.0〜 名前が入るだけ（時刻などを選んで「追加する」）
   taskQuick(ds, el) {
     if (el && el.closest('.chips-row.editing')) return removeName(ds.v, el);
-    const dateEl = $('#sheet-date');
-    ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dueDate: dateEl ? dateEl.value : '', time: readTime() });
+    pickName(ds.v, el);
+  },
+  // 名前のボタンの長押し（0.18.0〜）：ボタンを消す
+  nameDel(ds, el) {
+    return deleteNameBtn(ds.v, el);
   },
 
   taskOk() {
@@ -984,17 +1057,10 @@ export const patientActions = {
   },
 
   // ---- 入院患者のタスク（何日でも）・採血の日 ----
-  // 名前のボタン（入院患者の小窓）：「今日」ならすぐ追加。「日付を選ぶ」のときは名前を入れるだけ
+  // 名前のボタン（入院患者の小窓）：0.18.0〜 いつも名前が入るだけ（日付・時刻を選んで「追加する」。ユーザーの希望）
   taskPreset(ds, el) {
     if (el && el.closest('.chips-row.editing')) return removeName(ds.v, el);
-    const when = $('.seg[data-pick="when"] .on');
-    if (!when || when.dataset.v === 'today') {
-      ui.resolveSheet({ label: ds.v, steps: readSteps(ds.v), dates: null, blood: M.isBloodName(ds.v), time: readTime() });
-      return;
-    }
-    $('#sheet-input').value = ds.v;
-    setStepsFor(ds.v);
-    updateTaskSheet();
+    pickName(ds.v, el);
   },
   taskOkMulti() {
     const label = ($('#sheet-input').value || '').trim();

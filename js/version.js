@@ -6,10 +6,18 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.17.0';
+export const APP_VERSION = '0.18.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.18.0',
+    items: [
+      'TODO 画面に「全部済にする」：休みの日・忙しかった日に、全員分を1回で（家族IC・抗菌薬などは残します）',
+      'タスクを足す小窓の名前のボタンは、押すと名前が入るだけに。日付・時刻を選んで「追加する」。長押しでボタンを消せます',
+      '時刻を過ぎた TODO に「＋30分」。「なし」にしたものにも ✓ が付きます',
+    ],
+  },
   {
     v: '0.17.0',
     items: [
