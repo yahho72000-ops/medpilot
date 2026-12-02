@@ -4,7 +4,7 @@ import { esc } from '../util.js';
 import { state, savePatient } from '../store.js';
 import * as M from '../model.js';
 import { render, current, back } from '../router.js';
-import { header, emptyState, nick, chip, isNeo } from './common.js';
+import { header, emptyState, nick, chip, isNeo, whoHtml } from './common.js';
 import { icon } from '../icons.js';
 import { handoffItems } from '../handoff.js';
 import * as ui from '../ui.js';
@@ -46,7 +46,7 @@ function card(p) {
     </div>`;
   }
   return `<div class="card ho-card">
-    <button class="ho-head" data-act="hoOpen" data-pid="${p.id}"><span class="code">${esc(p.code)}</span>${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}<span class="muted small">　›</span></button>
+    <button class="ho-head" data-act="hoOpen" data-pid="${p.id}">${whoHtml(p)}<span class="muted small">　›</span></button>
     <div class="muted">${esc(sub)}</div>
     ${main ? `<div class="mainprob">${esc(main)}</div>` : ''}
     ${secs || '<div class="muted small">今日の記録・残りはありません</div>'}

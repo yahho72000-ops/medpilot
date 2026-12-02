@@ -6,10 +6,19 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.18.0';
+export const APP_VERSION = '0.19.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.19.0',
+    items: [
+      'あだ名を主役に：TODO・一覧・ページの題で、あだ名を太く、識別番号は小さく',
+      '済んだ行は薄くして下へ。見出しに「残り 3／6」。右の「未」の印はやめました（時刻・未確認などだけ出ます）',
+      'タスクを足す小窓をすっきり：説明は「？ 使い方」に。名前を入れてキーボードの「完了」でも追加',
+      '「元に戻す」のお知らせが、小窓のボタンに重ならないようにしました',
+    ],
+  },
   {
     v: '0.18.0',
     items: [

@@ -19,6 +19,12 @@ export const chip = (text, tone, cls = '') => `<span class="chip ${tone} ${cls}"
 
 export const nick = (p) => (p.nickname ? esc(p.nickname) : '<span class="muted">あだ名なし</span>');
 
+// だれか（0.19.0〜）：あだ名が主役、識別番号は小さく（ユーザー：識別番号は覚えていない）
+// あだ名がなければ病室・ブース、それもなければ識別番号。通知に出るのは今までどおり識別番号なので、小さく残す
+// （中身は model.js。actions.js からも使うので）
+export const whoName = M.whoName;
+export const whoHtml = M.whoHtml;
+
 export function demo(p) {
   const who = [M.ageLabel(p.ageBand), M.SEX[p.sex]].filter(Boolean).join(' ');
   return [who, p.disease].filter(Boolean).join(' ・ ');
@@ -35,7 +41,7 @@ export function codeBadge(p, clickable = true) {
 }
 
 export function nameLine(p) {
-  return `<span class="code">${esc(p.code)}</span><span class="who">${p.bed ? `　${esc(p.bed)}` : ''}　${esc(p.nickname)}</span>`;
+  return whoHtml(p);
 }
 
 // 担当・担当外の印（入院患者）。clickable なら「☑ 担当」のチェックボックス（タップで切り替え）
@@ -111,7 +117,7 @@ export function ccrLine(p, { detail = false } = {}) {
 
 // 2枚目の上に出す小さな見出し（だれのページか）
 export function miniHead(p) {
-  return `<div class="minihead"><span class="code">${esc(p.code)}</span><span class="muted">　${nick(p)}${p.bed ? `　${esc(p.bed)}` : ''}</span></div>`;
+  return `<div class="minihead">${whoHtml(p)}</div>`;
 }
 
 // 患者ページの一番上のカード
@@ -150,15 +156,21 @@ export function taskRow(p, t, { readonly = false } = {}) {
   const timer = !readonly && t.timer && t.timer.at > Date.now() && M.isOpen(t) ? `<span class="timer small">　通知 ${clock(t.timer.at)}</span>` : '';
   // 時刻つき（0.17.0〜）：時刻を過ぎたら赤
   const time = M.hasTime(t) ? `<span class="ttime small${M.timeLate(t) ? ' late' : ''}">　${esc(M.timeText(t.dueAt))}</span>` : '';
-  const extra = time + (t.kind === 'free' && !time ? '<span class="muted small">　自分で追加</span>' : '') + timer;
+  const extra = time + timer;
   const due = t.dueDate ? `<span class="muted small">　${mdw(t.dueDate)}</span>` : '';
+  // 0.19.0〜「未」の印は出さない（左の丸が空なら未）。済・なしの行は薄く（fin）
+  const st = t.state === 'todo' && !readonly ? '' : chip(s.text, s.tone);
+  const fin = M.isOpen(t) || readonly ? '' : ' fin';
   // 長押しで「削除しますか？」（0.15.0〜）
   const attrs = readonly ? '' : `data-act="tapTask" data-pid="${p.id}" data-tid="${t.id}" data-lp="lpDelete"`;
   const ck = readonly ? '' : checkBtn(p, 'task', `data-tid="${t.id}"`, taskLook(t));
   // 時刻を過ぎたら「＋30分」（0.18.0〜）
   const plus = !readonly && M.timeLate(t) ? `<button class="mini tplus" data-act="plus30" data-pid="${p.id}" data-tid="${t.id}">＋30分</button>` : '';
-  return `<div class="trow" ${attrs}>${ck}<div class="tlabel">${esc(t.label)}${due}${extra}</div>${plus}<div class="tstate">${chip(s.text, s.tone)}${bars(t)}</div></div>`;
+  return `<div class="trow${fin}" ${attrs}>${ck}<div class="tlabel">${esc(t.label)}${due}${extra}</div>${plus}<div class="tstate">${st}${bars(t)}</div></div>`;
 }
+
+// 見出しの右に出す進み具合（0.19.0〜）：「残り 3／6」。全部終わったら「全部済 6」
+export const progHtml = (left, total) => (total ? `<span class="sec-prog${left ? '' : ' done'}">${left ? `残り ${left}／${total}` : `全部済 ${total}`}</span>` : '');
 
 export function taskChip(t) {
   if (M.hasTime(t)) return chip(`${M.shortLabel(t.label)} ${M.clockOf(t.dueAt)}`, M.timeLate(t) ? 'r' : M.stateInfo(t).tone);

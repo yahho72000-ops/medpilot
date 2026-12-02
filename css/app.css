@@ -807,3 +807,27 @@ body.has-nav #toast-layer { bottom: calc(env(safe-area-inset-bottom) + 132px); }
 .tplus { flex: 0 0 auto; margin-left: auto; padding: 4px 8px; font-weight: 700; color: var(--st-r, var(--r-tx)); border-color: var(--st-r, var(--r-tx)); }
 .todo-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
 .todo-tools > button:only-child { grid-column: span 2; }
+
+/* ---- 0.19.0：あだ名を主役に・済んだ行は薄く・進み具合・小窓の説明をたたむ・お知らせを小窓の上に ---- */
+.who-n { font-weight: 800; color: var(--text); }
+.who-s { color: var(--sub); font-size: .8em; font-weight: 500; margin-left: 8px; letter-spacing: .03em; white-space: nowrap; }
+.todo-head .who-n { font-size: 1.05rem; }
+.trow.fin .tlabel { color: var(--sub); }
+.trow.fin .tck { opacity: .7; }
+.sec-prog { font-weight: 700; font-size: .8rem; color: var(--b-tx, var(--sub)); white-space: nowrap; }
+.sec-prog.done { color: var(--ok-tx, var(--sub)); }
+.fold { border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
+.fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; font-size: .88rem; color: var(--sub); -webkit-user-select: none; user-select: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: '▾'; margin-left: auto; }
+.fold[open] > summary::after { content: '▴'; }
+.fold .fold-v { color: var(--text); font-weight: 700; }
+.fold[open] { padding-bottom: 10px; }
+.fold.help { border: none; padding: 0; }
+.fold.help > summary { min-height: 30px; font-size: .82rem; }
+.fold.help > summary::after { margin-left: 4px; }
+.stack-s { display: flex; flex-direction: column; gap: 4px; }
+body.has-sheet #toast-layer, body.has-nav.has-sheet #toast-layer { bottom: auto; top: calc(env(safe-area-inset-top) + 12px); z-index: 90; }
+/* セットのボタンの色（新しい見た目でも色を付ける。前は .neo .pill に負けて、ふつうのボタンと同じ色だった） */
+.neo .pill.set { border-color: #0FA3B1; color: #35c2cf; font-weight: 700; }
+html.neo[data-theme="light"] .pill.set { color: #0b7f8a; }

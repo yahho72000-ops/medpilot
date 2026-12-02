@@ -114,11 +114,33 @@ async function editDate(initial) {
 // ---- 段階（未→済／オーダー→確認）：名前から自動で選ぶ。自分で押したら、その小窓ではそのまま ----
 const stepsMemo = () => (state.meta.history && state.meta.history.taskSteps) || {};
 const stepsSeg = (n = 2) => `<div class="seg" data-pick="steps"><button class="${n === 2 ? 'on' : ''}" data-act="pick" data-v="2">未 → 済</button><button class="${n === 3 ? 'on' : ''}" data-act="pick" data-v="3">オーダー → 確認</button></div>`;
+// 0.19.0〜 段階は自動なので、たたんで出す（今の段階だけ見える。押すと開いて変えられる）
+const stepsFold = (id = '') => `<details class="fold"${id ? ` id="${id}"` : ''}><summary><span>段階</span><span class="fold-v" id="steps-now">未 → 済</span><span class="tiny">自動</span></summary>${stepsSeg(2)}</details>`;
+function showSteps() {
+  const on = $('.seg[data-pick="steps"] .on');
+  const now = $('#steps-now');
+  if (on && now) now.textContent = on.textContent;
+}
+// 小窓のいちばん下の「？ 使い方」（0.19.0〜 説明はここにたたむ）
+const helpFold = (lines) => `<details class="fold help"><summary>？ 使い方</summary><div class="muted small stack-s">${lines.filter(Boolean).map((l) => `<div>・${l}</div>`).join('')}</div></details>`;
+const TASK_NAME_SHORT = '名前・ベッド番号は書かないでください（タスク名は通知に出ます）';
+// 名前の欄で Enter（完了・改行）を押したら「追加する」（日本語の変換の確定では足さない）
+function watchEnter() {
+  const inp = $('#sheet-input');
+  if (!inp) return;
+  inp.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    const b = $('.sheet [data-act="taskOk"], .sheet [data-act="taskOkMulti"]');
+    if (b) b.click();
+  });
+}
 function setStepsFor(name) {
   const seg = $('.seg[data-pick="steps"]');
   if (!seg || seg.dataset.manual) return;
   const n = String(M.defaultSteps(name, stepsMemo()));
   seg.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === n));
+  showSteps();
 }
 function readSteps(name) {
   const seg = $('.seg[data-pick="steps"]');
@@ -127,9 +149,10 @@ function readSteps(name) {
 }
 function watchSteps() {
   const seg = $('.seg[data-pick="steps"]');
-  if (seg) seg.addEventListener('picked', () => { seg.dataset.manual = '1'; });
+  if (seg) seg.addEventListener('picked', () => { seg.dataset.manual = '1'; showSteps(); });
   const inp = $('#sheet-input');
   if (inp) inp.addEventListener('input', () => setStepsFor(inp.value));
+  watchEnter();
 }
 // 足したタスクの名前と段階を覚える（次から候補のボタンと、段階の自動に使う）
 async function rememberTask(label, steps) {
@@ -190,9 +213,9 @@ const nextHour = () => { const d = new Date(Date.now() + 3600000); return `${Str
 function timeRow() {
   return `<div class="lbl">時刻（その時刻に通知）</div>
     <div class="seg seg-time" data-pick="time">${TIME_OPTS.map(([v, l]) => `<button class="${v === 'none' ? 'on' : ''}" data-act="pick" data-v="${v}">${l}</button>`).join('')}</div>
-    <input id="sheet-time" type="time" class="hidden" value="">
-    ${N.canNotify() ? '' : '<div class="muted small">時刻は TODO に出ます。通知は 設定 → 通知 で受け取り先を作ると届きます。</div>'}`;
+    <input id="sheet-time" type="time" class="hidden" value="">`;
 }
+const TIME_HELP = () => `時刻を付けると TODO に時刻が出て、その時刻に通知します。${N.canNotify() ? '' : '通知は 設定 → 通知 で受け取り先を作ると届きます。'}`;
 function watchTime() {
   const seg = $('.seg[data-pick="time"]');
   if (!seg) return;
@@ -222,15 +245,15 @@ async function taskSheet(p, { title = 'タスクを追加', withDate = false, de
   const setNames = new Set(sets.map((x) => x.name));
   const sug = (state.meta.history.tasks || []).filter((s) => !setNames.has(s));
   const setBtns = sets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
+  // 0.19.0〜 説明は「？ 使い方」にたたむ。段階もたたむ（自動）。名前の欄で Enter を押しても追加
   const html = `<div class="sheet-title">${esc(title)}</div>
-    <label class="lbl" for="sheet-input">タスクの名前</label>
-    <input id="sheet-input" type="text" autocomplete="off" placeholder="例：喀痰培養の提出">
-    ${sug.length || setBtns ? `<div class="chips-row">${setBtns}${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}<div class="muted small">${sug.length ? NAMES_NOTE : ''}${setBtns ? '色の付いたボタンはセット（押すと、まとめてすぐ足します）。' : ''}</div>` : ''}
-    <div class="lbl">段階（名前から自動で選びます）</div>
-    ${stepsSeg(2)}
+    <input id="sheet-input" type="text" autocomplete="off" enterkeyhint="done" aria-label="タスクの名前" placeholder="タスクの名前（例：喀痰培養の提出）">
+    <div class="warn-a tiny">${TASK_NAME_SHORT}</div>
+    ${sug.length || setBtns ? `<div class="chips-row">${setBtns}${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}` : ''}
+    ${stepsFold()}
     ${timeRow()}
     ${withDate ? `<label class="lbl" for="sheet-date">日付（予定・期限）</label><input id="sheet-date" type="date" value="${esc(defaultDate)}">` : ''}
-    <div class="warn-a small">${TASK_NAME_NOTE}</div>
+    ${helpFold([sug.length ? NAMES_NOTE : '', setBtns ? '色の付いたボタンはセットです。押すと、まとめてすぐ足します。' : '', '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', TIME_HELP()])}
     <div class="err" id="sheet-err"></div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOk">追加する</button></div>`;
   const pr = ui.custom(html);
@@ -251,19 +274,18 @@ function taskSheetMulti({ title = 'タスクを追加' } = {}) {
   const sug = (state.meta.history.tasks || []).filter((s) => !PRESETS.includes(s) && !M.isBloodName(s) && !setNames.has(s)).slice(0, 10);
   const sets = inSets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
   const chips = PRESETS.map((s) => `<button class="pill" data-act="taskPreset" data-v="${esc(s)}" data-preset="1">${esc(s)}</button>`).join('') + sug.map((s) => nameBtn('taskPreset', s)).join('');
+  // 0.19.0〜 説明は「？ 使い方」にたたむ。段階もたたむ（自動）。名前の欄で Enter を押しても追加
   const pr = ui.custom(`<div class="sheet-title">${esc(title)}</div>
-    <label class="lbl" for="sheet-input">名前</label>
-    <input id="sheet-input" type="text" autocomplete="off" placeholder="例：Xp、喀痰培養の提出">
+    <input id="sheet-input" type="text" autocomplete="off" enterkeyhint="done" aria-label="タスクの名前" placeholder="タスクの名前（例：Xp、喀痰培養の提出）">
+    <div class="warn-a tiny">${TASK_NAME_SHORT}</div>
     <div class="chips-row">${sets}${chips}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}
-    <div class="muted small" id="ts-quick">${NAMES_NOTE}日付・時刻を選んで「追加する」を押してください。${sets ? '色の付いたボタンはセット（今日ならすぐ足します）です。' : ''}</div>
     <div id="ts-blood" class="card small hidden">選んだ日の「今日の採血」が「あり（確認未）」になります（タスクにはなりません）。</div>
-    <div id="ts-steps"><div class="lbl">段階（名前から自動で選びます）</div>
-      ${stepsSeg(2)}</div>
+    ${stepsFold('ts-steps')}
     <div class="lbl">日付</div>
     <div class="seg" data-pick="when"><button class="on" data-act="pick" data-v="today">今日</button><button data-act="pick" data-v="dates">日付を選ぶ（何日でも）</button></div>
-    <div id="ts-cal" class="hidden">${calendarHtml([])}<div class="muted small" id="ts-cal-note">3段階のものは「オーダー済（結果待ち）」から始まります（時刻を付けたものは「未」から）。</div></div>
+    <div id="ts-cal" class="hidden">${calendarHtml([])}</div>
     ${timeRow()}
-    <div class="warn-a small">${TASK_NAME_NOTE}</div>
+    ${helpFold([NAMES_NOTE, sets ? '色の付いたボタンはセットです。今日ならすぐ足します。日付を選んでから押すと、その日を「その日」にして足します。' : '', '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', '「オーダー → 確認」のものを日付つきで入れると、「オーダー済（結果待ち）」から始まります（時刻を付けたものは「未」から）。', TIME_HELP()])}
     <div class="err" id="sheet-err"></div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOkMulti">追加する</button></div>`);
   $('#sheet-input').addEventListener('input', updateTaskSheet);
@@ -271,8 +293,6 @@ function taskSheetMulti({ title = 'タスクを追加' } = {}) {
   watchTime();
   $('.seg[data-pick="when"]').addEventListener('picked', (e) => {
     $('#ts-cal').classList.toggle('hidden', e.detail.value !== 'dates');
-    const hasSets = inSets.length > 0;
-    $('#ts-quick').textContent = `${NAMES_NOTE}日付・時刻を選んで「追加する」を押してください。${!hasSets ? '' : e.detail.value === 'dates' ? 'セットは、日を選んでから押すと、その日を「その日」にして足します。' : '色の付いたボタンはセット（今日ならすぐ足します）です。'}`;
   });
   // 名前を書きかえたら、選んでいた名前のボタンの色を消す
   $('#sheet-input').addEventListener('input', () => $$('.chips-row .pill.on').forEach((b) => { if (!b.classList.contains('set')) b.classList.remove('on'); }));
@@ -328,7 +348,7 @@ async function addPlanTo(ps, r) {
 
 // 患者をチェックで選ぶ小窓。groups：[{ head, list }]、buttons：[['mine','担当を全員'], …]。選んだ id の Set か null
 export function pickPatients({ title, note = '', groups, buttons = [], okLabel = '決める', sub = () => '' }) {
-  const row = (p) => `<label class="ck-row"><input type="checkbox" data-pk-id="${p.id}" data-mine="${M.isMine(p) ? 1 : 0}"><span class="ck-body"><span><span class="code">${esc(p.code)}</span>${p.bed ? `　${esc(p.bed)}` : ''}　${p.nickname ? esc(p.nickname) : '<span class="muted">あだ名なし</span>'}</span><span class="muted small">${esc(sub(p))}</span></span></label>`;
+  const row = (p) => `<label class="ck-row"><input type="checkbox" data-pk-id="${p.id}" data-mine="${M.isMine(p) ? 1 : 0}"><span class="ck-body"><span>${M.whoHtml(p)}</span><span class="muted small">${esc(sub(p))}</span></span></label>`;
   const body = groups.filter((g) => g.list.length).map((g) => `${g.head ? `<div class="ck-head">${esc(g.head)}</div>` : ''}${g.list.map(row).join('')}`).join('');
   return ui.custom(`<div class="sheet-title">${esc(title)}</div>
     ${note ? `<div class="muted small">${esc(note)}</div>` : ''}
@@ -361,7 +381,6 @@ function updateTaskSheet() {
   const blood = M.isBloodName($('#sheet-input').value) && !time;
   $('#ts-blood').classList.toggle('hidden', !blood);
   $('#ts-steps').classList.toggle('hidden', blood);
-  $('#ts-cal-note').classList.toggle('hidden', blood);
 }
 
 // 日を選び直す小窓（予定の行・採血の日・入院の手続きの採血から）
@@ -459,7 +478,7 @@ async function allDoneFor(p) {
   for (const t of timers) if (!M.isOpen(t)) await N.clearTaskTimer(t);
   await savePatient(p);
   render();
-  ui.toast(`${p.code}：${r.done}件を済にしました${r.left ? `（${r.left}件は選んでください）` : ''}`, async () => {
+  ui.toast(`${M.whoName(p)}：${r.done}件を済にしました${r.left ? `（${r.left}件は選んでください）` : ''}`, async () => {
     p.tasks = before.tasks;
     p.daily = before.daily;
     p.lastICDate = before.ic;
@@ -1156,7 +1175,7 @@ export const patientActions = {
     const who = all.filter((p) => (ds.scope === 'all' ? true : ds.scope === 'other' ? !M.isMine(p) : M.isMine(p)));
     const groups = who.map((p) => ({ p, items: M.postponable(p) })).filter((g) => g.items.length);
     if (!groups.length) return ui.toast('延ばせるものがありません');
-    const body = groups.map(({ p, items }, gi) => `<div class="ck-head">${esc(p.code)}${p.bed ? `　${esc(p.bed)}` : ''}　${p.nickname ? esc(p.nickname) : 'あだ名なし'}</div>
+    const body = groups.map(({ p, items }, gi) => `<div class="ck-head">${M.whoHtml(p)}</div>
       ${items.map((it, i) => `<label class="ck-row"><input type="checkbox" data-sz="${gi}:${i}"><span class="ck-body"><span>${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</span><span class="muted small">${esc(it.state)}</span></span></label>`).join('')}`).join('');
     const picked = await ui.custom(`<div class="sheet-title">まとめて延ばす</div>
       <div class="muted small">今日やらなくていいものにチェックを入れて「次へ」を押してください。回診・今日の採血・抗菌薬の最終日は、ここでは延ばせません。</div>
@@ -1493,7 +1512,7 @@ export const patientActions = {
     p.mine = !before;
     await savePatient(p);
     render();
-    ui.toast(`${p.code}：${M.MINE_LABEL(p)}にしました`, async () => { p.mine = before; await savePatient(p); render(); });
+    ui.toast(`${M.whoName(p)}：${M.MINE_LABEL(p)}にしました`, async () => { p.mine = before; await savePatient(p); render(); });
   },
 
   // ---- 家族IC：延ばす（2枚目） ----

@@ -6,7 +6,7 @@ import { esc, md, mdw, dayKey, $ } from '../util.js';
 import { state, findPatient } from '../store.js';
 import * as M from '../model.js';
 import { back, render } from '../router.js';
-import { header } from './common.js';
+import { header, whoHtml } from './common.js';
 import * as ui from '../ui.js';
 import { parseQuickLine, setKey } from '../quickline.js';
 import { applyPlans, taskSets } from '../actions.js';
@@ -71,7 +71,7 @@ function whenText(it) {
 function previewHtml(plan) {
   if (!draft().text.trim()) return '';
   const cards = plan.pairs.map(({ p, items }) => `<div class="card ql-card">
-      <div class="ql-who"><span class="code">${esc(p.code)}</span>${p.bed ? `　${esc(p.bed)}` : ''}　<b>${esc(p.nickname)}</b></div>
+      <div class="ql-who">${whoHtml(p)}</div>
       ${items.map((it) => `<div class="ql-item ${it.dup ? 'dup' : ''}">
         <span class="ql-label">${esc(it.label)}${it.setName ? `<span class="muted tiny">（${esc(it.setName)}）</span>` : ''}</span>
         <span class="ql-when">${esc(whenText(it))}</span>
@@ -151,7 +151,7 @@ export const quickLineScreen = {
       const plan = buildPlan();
       const m = plan.missing.find((x) => x.key === ds.k);
       const cands = m && m.many ? m.cands.map(findPatient).filter(Boolean) : targets();
-      const v = await ui.choose(`「${m ? m.name : ''}」はだれ？`, m ? esc(m.what.join('・')) : '', cands.map((p) => ({ v: p.id, label: `${p.code}　${p.bed || ''}　${p.nickname || 'あだ名なし'}`, tone: 'btn2' })));
+      const v = await ui.choose(`「${m ? m.name : ''}」はだれ？`, m ? esc(m.what.join('・')) : '', cands.map((p) => ({ v: p.id, label: [p.nickname || 'あだ名なし', p.bed, p.code].filter(Boolean).join('　'), tone: 'btn2' })));
       if (!v) return;
       draft().picks[ds.k] = v;
       refresh();

@@ -6,7 +6,7 @@ import { esc, mdw, addDays, dayKey } from '../util.js';
 import { state, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { render, current } from '../router.js';
-import { chip, nick, checkBtn, header } from './common.js';
+import { chip, checkBtn, header, whoHtml, whoName } from './common.js';
 
 // tabs：[[view, 表示], ...]。最初が「患者」
 export function listTabs(view, tabs) {
@@ -40,11 +40,14 @@ function itemCheck(p, it) {
   return checkBtn(p, it.type);
 }
 
+// 右の印（0.19.0〜）：「未」は出さない（残っているものは全部「未」なので）。時刻・期限切れ・未確認など、意味のあるときだけ
+const stateChip = (it) => (it.state === '未' ? '' : chip(it.state, it.tone));
+
 function itemRow(p, it) {
   // タスクは長押しで「削除しますか？」（0.15.0〜）。時刻を過ぎたタスクは「＋30分」（0.18.0〜）
   const lp = it.type === 'task' ? ' data-lp="lpDelete"' : '';
   const plus = it.type === 'task' && it.timeLate ? `<button class="mini tplus" data-act="plus30" data-pid="${p.id}" data-tid="${it.id}">＋30分</button>` : '';
-  return `<div class="trow" ${ACT[it.type](it)} data-pid="${p.id}"${lp}>${itemCheck(p, it)}<div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div>${plus}<div class="tstate">${chip(it.state, it.tone)}</div></div>`;
+  return `<div class="trow" ${ACT[it.type](it)} data-pid="${p.id}"${lp}>${itemCheck(p, it)}<div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div>${plus}<div class="tstate">${stateChip(it)}</div></div>`;
 }
 
 // ---- 今日済んだもの（0.15.0〜）：いちばん下に畳んで出す。▶ を押すと開く。行を押すと戻せる ----
@@ -71,7 +74,7 @@ export function doneSection(list) {
   const open = !!state.meta.settings.doneOpen;
   return `<div class="done-sec${open ? ' open' : ''}">
     <button class="done-tog" data-act="doneToggle" aria-expanded="${open}"><span class="tri" aria-hidden="true"></span>今日済んだもの<span class="muted">　${n}</span></button>
-    ${open ? `${cards.map(({ p, items }) => `<div class="done-pt"><div class="done-who"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span></div><div class="tlist">${items.map((it) => doneRow(p, it)).join('')}</div></div>`).join('')}
+    ${open ? `${cards.map(({ p, items }) => `<div class="done-pt"><div class="done-who">${whoHtml(p)}</div><div class="tlist">${items.map((it) => doneRow(p, it)).join('')}</div></div>`).join('')}
     <div class="muted small center">左の丸か行を押すと、戻せます</div>` : ''}
   </div>`;
 }
@@ -87,7 +90,7 @@ export function todoView(list, sub = (p) => '', { doneText = '残りの TODO は
   // 「全部済」（0.15.0〜）：1タップで済にできるものが2つ以上あるカードだけ
   const allBtn = (p, items) => (items.filter((it) => M.canMarkDone(p, it)).length >= 2 ? `<button class="mini todo-all" data-act="allDone" data-pid="${p.id}">全部済</button>` : '');
   return `${cards.map(({ p, items }) => `<div class="card todo-card st-${M.statusOf(p)}">
-      <div class="todo-top"><button class="todo-head" data-act="openPatient" data-id="${p.id}"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span><span class="muted small todo-sub">${esc(sub(p))}　›</span></button>${allBtn(p, items)}<button class="mini todo-add" data-act="addTask" data-pid="${p.id}" aria-label="${esc(p.code)} にタスクを足す">＋</button></div>
+      <div class="todo-top"><button class="todo-head" data-act="openPatient" data-id="${p.id}">${whoHtml(p)}<span class="muted small todo-sub">${esc(sub(p))}　›</span></button>${allBtn(p, items)}<button class="mini todo-add" data-act="addTask" data-pid="${p.id}" aria-label="${esc(whoName(p))} にタスクを足す">＋</button></div>
       <div class="tlist">${items.map((it) => itemRow(p, it)).join('')}</div>
     </div>`).join('')}
     ${canPostpone ? `<button class="btn2" data-act="bulkSnooze" data-scope="${postpone}">まとめて延ばす（今日やらなくていいもの）</button>` : ''}
@@ -105,8 +108,8 @@ export function tomorrowView(list, sub = (p) => '') {
   const cards = list.map((p) => ({ p, items: M.tomorrowItems(p) })).filter((x) => x.items.length);
   if (!cards.length) return '<div class="card done-card"><div class="muted">明日あらたに出る予定はありません。</div></div>';
   return `${cards.map(({ p, items }) => `<div class="card todo-card">
-      <button class="todo-head" data-act="openPatient" data-id="${p.id}"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span><span class="muted small todo-sub">${esc(sub(p))}　›</span></button>
-      <div class="tlist">${items.map((it) => `<button class="trow tm-row" data-act="openPatient" data-id="${p.id}"><span class="tm-dot" aria-hidden="true"></span><div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div><div class="tstate">${chip(it.state, it.tone)}</div></button>`).join('')}</div>
+      <button class="todo-head" data-act="openPatient" data-id="${p.id}">${whoHtml(p)}<span class="muted small todo-sub">${esc(sub(p))}　›</span></button>
+      <div class="tlist">${items.map((it) => `<button class="trow tm-row" data-act="openPatient" data-id="${p.id}"><span class="tm-dot" aria-hidden="true"></span><div class="tlabel">${esc(it.label)}${it.sub ? `<span class="muted small">　${esc(it.sub)}</span>` : ''}</div><div class="tstate">${stateChip(it)}</div></button>`).join('')}</div>
     </div>`).join('')}
     <div class="muted small center">明日あらたに TODO に出るものです（見るだけ。押すと患者ページへ）。回診は全員なので出しません</div>`;
 }

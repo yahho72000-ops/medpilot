@@ -4,7 +4,7 @@ import { esc, md, mdw, ymd, dayKey } from '../util.js';
 import { state, findPatient, savePatient, saveMeta } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
-import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, mineChip, checkBtn, isNeo } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, taskChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, mineChip, checkBtn, isNeo, whoHtml, whoName, progHtml } from './common.js';
 import { icon } from '../icons.js';
 import { o2Block } from '../oxygenUI.js';
 import * as ui from '../ui.js';
@@ -105,7 +105,7 @@ export const inListScreen = {
           : '';
         if (neo) return ptCard(p, move);
         return `<div class="lrow-wrap"><button class="lrow" data-act="openPatient" data-id="${p.id}">
-            <div class="row-between"><div class="nameline"><span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span></div><div class="muted small">入院${M.hospitalDay(p)}日目</div></div>
+            <div class="row-between"><div class="nameline">${whoHtml(p)}</div><div class="muted small">入院${M.hospitalDay(p)}日目</div></div>
             <div class="row-gap wrap">${missingChip(p)}${tag}<span class="muted small">${esc([demo(p), codeText(p)].filter(Boolean).join(' ・ '))}</span></div>
             <div class="chips-row">${rowChips(p)}</div>
           </button>${move}</div>`;
@@ -159,7 +159,7 @@ export const inListScreen = {
     // 担当をまとめて直す：全員のチェックボックス（チェック＝担当）
     async pickMine() {
       const list = M.sortInpatients(allInpatients(), state.meta.settings.inpatientSort || 'days');
-      const rows = list.map((p) => `<label class="ck-row"><input type="checkbox" data-mine-id="${p.id}" ${M.isMine(p) ? 'checked' : ''}><span class="ck-body"><span><span class="code">${esc(p.code)}</span>${p.bed ? `　${esc(p.bed)}` : ''}　${p.nickname ? esc(p.nickname) : '<span class="muted">あだ名なし</span>'}</span><span class="muted small">${esc([demo(p), `入院${M.hospitalDay(p)}日目`].filter(Boolean).join(' ・ '))}</span></span></label>`).join('');
+      const rows = list.map((p) => `<label class="ck-row"><input type="checkbox" data-mine-id="${p.id}" ${M.isMine(p) ? 'checked' : ''}><span class="ck-body"><span>${whoHtml(p)}</span><span class="muted small">${esc([demo(p), `入院${M.hospitalDay(p)}日目`].filter(Boolean).join(' ・ '))}</span></span></label>`).join('');
       const picked = await ui.custom(`<div class="sheet-title">担当を選ぶ</div>
         <div class="muted small">チェックが付いている人が担当、外した人が担当外です。</div>
         <div class="ck-list mine-list">${rows}</div>
@@ -246,15 +246,20 @@ function wardBlock(p) {
   return ps.map((x, i) => `<div class="kv" data-act="tapWardPeriod" data-pid="${p.id}" data-i="${i}"><span>${x.to ? esc(x.ward) : `<b>${esc(p.bed || x.ward)}</b>`}</span><span class="${x.to ? 'muted' : ''}">${md(x.from)}〜${x.to ? md(x.to) : '（今）'}</span></div>`).join('');
 }
 
+// 回診・今日の採血の行。0.19.0〜 済んだ行（fin）は薄くして下へ回すので、まだの行と分けて返す。「未」の印は出さない
 function dailyRows(p) {
   const d = M.dailyGet(p);
-  const visit = d.visit === 'done' ? chip('済', 'ok') : chip('未', 'b');
+  const visitFin = d.visit === 'done';
   const b = M.BLOOD[d.blood] || M.BLOOD.unknown;
-  const blood = chip(b.text, b.tone);
+  const bloodFin = d.blood === 'done' || d.blood === 'none';
   const bloodLook = d.blood === 'done' ? 'on' : d.blood === 'yes' ? 'mid' : d.blood === 'none' ? 'none' : '';
-  return `<div class="trow" data-act="tapDaily" data-f="visit" data-pid="${p.id}">${checkBtn(p, 'visit', '', d.visit === 'done' ? 'on' : '')}<div class="tlabel">回診</div><div class="tstate">${visit}</div></div>
-    <div class="trow" data-act="tapDaily" data-f="blood" data-pid="${p.id}">${checkBtn(p, 'blood', '', bloodLook)}<div class="tlabel">今日の採血</div><div class="tstate">${blood}</div></div>`;
+  const rows = [
+    [visitFin, `<div class="trow${visitFin ? ' fin' : ''}" data-act="tapDaily" data-f="visit" data-pid="${p.id}">${checkBtn(p, 'visit', '', visitFin ? 'on' : '')}<div class="tlabel">回診</div><div class="tstate">${visitFin ? chip('済', 'ok') : ''}</div></div>`],
+    [bloodFin, `<div class="trow${bloodFin ? ' fin' : ''}" data-act="tapDaily" data-f="blood" data-pid="${p.id}">${checkBtn(p, 'blood', '', bloodLook)}<div class="tlabel">今日の採血</div><div class="tstate">${chip(b.text, b.tone)}</div></div>`],
+  ];
+  return { open: rows.filter(([fin]) => !fin).map(([, h]) => h), fin: rows.filter(([fin]) => fin).map(([, h]) => h) };
 }
+const rowCount = (html) => (html.match(/class="trow/g) || []).length;
 
 export const inPatientScreen = {
   render(params) {
@@ -286,16 +291,22 @@ export const inPatientScreen = {
       : '';
     const page = Number(params.page) === 2 ? 2 : 1;
     if (page === 1) {
-      return `${header('患者', '入院患者')}
+      // 0.19.0〜 まだのものを上、済・なしは薄くして下へ。見出しの右に「残り 3／6」
+      const daily = dailyRows(p);
+      const clin = clinicalTodayRows(p);
+      const rows = (list) => M.openFirst(list).map((t) => taskRow(p, t)).join('');
+      const todayOpen = daily.open.length + rowCount(clin) + todayTasks.filter(M.isOpen).length;
+      const todayAll = 2 + rowCount(clin) + todayTasks.length;
+      return `${header(whoName(p), '入院患者')}
       ${pageTabs(1)}
       <div class="ppage">
       ${profileCard(p)}
       ${memoRow(p)}
       ${endingBox}
-      ${listTasks.length ? `${sec(M.GROUP_TITLES[listGroup])}<div class="tlist">${listTasks.map((t) => taskRow(p, t)).join('')}</div>` : ''}
-      ${admitOpen ? `${sec(`入院の手続き（残り${admitOpen}）`)}<div class="tlist">${admitTasks.map((t) => taskRow(p, t)).join('')}</div>` : ''}
-      ${sec('今日のタスク（朝6時にリセット）')}
-      <div class="tlist">${dailyRows(p)}${clinicalTodayRows(p)}${todayTasks.map((t) => taskRow(p, t)).join('')}</div>
+      ${listTasks.length ? `${sec(M.GROUP_TITLES[listGroup], progHtml(listTasks.filter(M.isOpen).length, listTasks.length))}<div class="tlist">${rows(listTasks)}</div>` : ''}
+      ${admitOpen ? `${sec('入院の手続き', progHtml(admitOpen, admitTasks.length))}<div class="tlist">${rows(admitTasks)}</div>` : ''}
+      ${sec('今日のタスク（朝6時にリセット）', progHtml(todayOpen, todayAll))}
+      <div class="tlist">${daily.open.join('')}${clin}${rows(todayTasks.filter(M.isOpen))}${daily.fin.join('')}${rows(todayTasks.filter((t) => !M.isOpen(t)))}</div>
       ${plans.length ? `<div class="future">${plans.map((g) => `<div class="frow" data-act="tapPlanGroup" data-lp="lpPlan" data-pid="${p.id}" data-k="${esc(g.key)}" ${g.blood ? 'data-blood="1"' : ''}>予定　${esc(g.label)}　${g.dates.map((d) => (g.dates.length === 1 ? mdw(d) : md(d))).join('・')}</div>`).join('')}</div>` : ''}
       <button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button>
       ${canMakeSet(p) ? `<div class="right-row"><button class="mini" data-act="makeSet" data-pid="${p.id}">今のタスクをセットにする</button></div>` : ''}
@@ -303,7 +314,7 @@ export const inPatientScreen = {
       <div class="muted small center">左右にスワイプで「詳細」へ</div>
       </div>`;
     }
-    return `${header('患者', '入院患者')}
+    return `${header(whoName(p), '入院患者')}
       ${pageTabs(2)}
       <div class="ppage">
       ${miniHead(p)}

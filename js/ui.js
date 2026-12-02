@@ -10,6 +10,8 @@ export function sheet(html, { onClose } = {}) {
   closeSheet(null);
   const layer = $('#sheet-layer');
   layer.innerHTML = `<div class="backdrop" data-act="sheetBackdrop"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
+  // 小窓が開いている間、お知らせ（元に戻す）は画面の上に出す（小窓のボタンに重ならないように。0.19.0〜）
+  document.body.classList.add('has-sheet');
   sheetOnClose = onClose || null;
   const first = layer.querySelector('input:not([type=hidden]), textarea');
   if (first && first.dataset.autofocus !== 'no') setTimeout(() => first.focus(), 50);
@@ -19,6 +21,7 @@ let sheetOnClose = null;
 export function closeSheet(value = null) {
   const layer = $('#sheet-layer');
   if (layer) layer.innerHTML = '';
+  document.body.classList.remove('has-sheet');
   const r = sheetResolve;
   sheetResolve = null;
   const oc = sheetOnClose;

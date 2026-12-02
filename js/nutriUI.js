@@ -320,7 +320,7 @@ export const nutritionActions = {
   // 申し送りメモ
   async editMemo(ds) {
     const p = P(ds);
-    const t = await ui.promptText({ title: `${p.code} の申し送りメモ`, value: p.handoffMemo || '', multiline: true, placeholder: '例：夜間 MAP 65 未満なら NAD 増量', note: '空にして決定すると消えます。' });
+    const t = await ui.promptText({ title: `${p.nickname || p.bed || p.code} の申し送りメモ`, value: p.handoffMemo || '', multiline: true, placeholder: '例：夜間 MAP 65 未満なら NAD 増量', note: '空にして決定すると消えます。' });
     if (t === null) return;
     p.handoffMemo = t;
     return done(p, t ? '申し送りメモを保存しました' : '申し送りメモを消しました');

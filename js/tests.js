@@ -17,7 +17,7 @@ import * as O from './oxygen.js';
 import * as Q from './quickline.js';
 import { cmpVersion, unseenNotes, WHATS_NEW, APP_VERSION } from './version.js';
 import { tidyQueue, applyTidy } from './screens/tidy.js';
-import { checkBtn } from './screens/common.js';
+import { checkBtn, taskRow, progHtml } from './screens/common.js';
 
 const results = [];
 const eq = (name, got, want) => results.push({ name, ok: JSON.stringify(got) === JSON.stringify(want), got, want });
@@ -953,6 +953,28 @@ async function run() {
     ok('＋30分：時刻を過ぎたタスクに印', M.remainingItems(ep, K0).find((x) => x.id === tl.id).timeLate === true);
   });
   ok('なしにも ✓（未には出さない）', checkBtn({ id: 'x' }, 'task', '', 'none').includes('✓') && !checkBtn({ id: 'x' }, 'task', '', '').includes('✓'));
+
+  // ---- 0.19.0：あだ名を主役に・済んだ行は下へ・「未」の印をやめる・進み具合 ----
+  {
+    const wp = { id: 'w', code: 'MTD7', nickname: 'サクラ', bed: 'ER-3' };
+    eq('だれか：あだ名 → 病室 → 識別番号の順', [M.whoName(wp), M.whoName({ ...wp, nickname: '' }), M.whoName({ code: 'MTD7', nickname: '', bed: '' })], ['サクラ', 'ER-3', 'MTD7']);
+    const wh = M.whoHtml(wp);
+    ok('だれか：あだ名が太く、病室と識別番号は小さく後ろに', wh.indexOf('サクラ') < wh.indexOf('ER-3') && wh.indexOf('ER-3') < wh.indexOf('MTD7') && /<b class="who-n">サクラ<\/b>/.test(wh));
+    ok('だれか：あだ名がない人は病室が主役（識別番号は1回だけ）', /<b class="who-n">ER-6<\/b>/.test(M.whoHtml({ code: 'KRC3', nickname: '', bed: 'ER-6' })) && M.whoHtml({ code: 'KRC3', nickname: '', bed: '' }).split('KRC3').length === 2);
+    ok('だれか：あだ名の記号はそのまま出さない', !M.whoHtml({ code: 'X', nickname: '<b>', bed: '' }).includes('<b>'));
+    const ts = ['a', 'b', 'c', 'd'].map((l) => M.newTask({ label: l, steps: 3 }));
+    ts[0].state = 'done';
+    ts[1].state = 'ordered';
+    ts[2].state = 'none';
+    eq('並び：まだのもの（未・待ち）が上、済・なしは下（その中の順はそのまま）', M.openFirst(ts).map((t) => t.label), ['b', 'd', 'a', 'c']);
+    const pp = { id: 'p1' };
+    const todo = M.newTask({ label: '心電図', steps: 2, kind: 'free' });
+    const done = { ...M.newTask({ label: 'CT', steps: 3 }), state: 'done' };
+    ok('行：「未」の印と「自分で追加」は出さない', !/>未</.test(taskRow(pp, todo)) && !/自分で追加/.test(taskRow(pp, todo)));
+    ok('行：済んだ行は薄く（fin）、印は「確認済」', /class="trow fin"/.test(taskRow(pp, done)) && />確認済</.test(taskRow(pp, done)) && !/class="trow fin"/.test(taskRow(pp, todo)));
+    ok('行：見るだけの一覧（フォローの終わったもの）では「未」も出す', />未</.test(taskRow(pp, todo, { readonly: true })));
+    eq('進み具合', [/残り 3／6/.test(progHtml(3, 6)), /全部済 6/.test(progHtml(0, 6)), progHtml(0, 0)], [true, true, '']);
+  }
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

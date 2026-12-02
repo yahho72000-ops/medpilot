@@ -3,7 +3,7 @@
 import { esc, md, mdw, norm, $$ } from '../util.js';
 import { state, findPatient } from '../store.js';
 import * as M from '../model.js';
-import { header, chip, demo, codeText, patientCard, taskRow, labGrid, devicesBlock, sec, emptyState, missingChip, nick, isNeo, checkBtn, taskLook } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, labGrid, devicesBlock, sec, emptyState, missingChip, nick, isNeo, checkBtn, taskLook, whoHtml } from './common.js';
 import { medsBlock, culturesBlock } from '../clinical.js';
 import { nutritionBlock } from '../nutriUI.js';
 import * as K from '../meds.js';
@@ -77,7 +77,7 @@ export const followupScreen = {
           </div>`;
         }
         return `<div class="card">
-          <div class="row-between"><div class="nameline"><span class="code">${esc(p.code)}</span><span class="muted">　${nick(p)}</span>${missingChip(p)}</div><button class="mini" data-act="revealId" data-pid="${p.id}">IDを表示</button></div>
+          <div class="row-between"><div class="nameline">${whoHtml(p)}${missingChip(p)}</div><button class="mini" data-act="revealId" data-pid="${p.id}">IDを表示</button></div>
           <div class="muted small">${esc([demo(p), `${md(p.homeDate)} ${p.ending && p.ending.from === 'inpatient' ? M.endingLabel(p) : '帰宅'}`].filter(Boolean).join(' ・ '))}</div>
           <div class="tlist">${cultures}${tasks}</div>
           <div class="grid2"><button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button><button class="btn3" data-act="endFollow" data-pid="${p.id}">フォローを終える</button></div>
@@ -101,7 +101,7 @@ export const pastScreen = {
         const label = M.endingLabel(p) || '';
         const key = norm(`${p.code} ${p.nickname} ${p.disease} ${p.endedAt} ${p.visitDate} ${p.admitDate || ''} ${label}`);
         return `<button class="lrow" data-act="openPatient" data-id="${p.id}" data-key="${esc(key)}">
-          <div class="row-between"><div class="nameline"><span class="code">${esc(p.code)}</span><span class="muted">　${nick(p)}</span></div><div class="muted small">${md(p.endedAt)}</div></div>
+          <div class="row-between"><div class="nameline">${whoHtml(p)}</div><div class="muted small">${md(p.endedAt)}</div></div>
           <div class="muted small">${esc(demo(p))}${label ? ` ・ ${esc(label)}` : ''}</div>
         </button>`;
       })

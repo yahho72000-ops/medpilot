@@ -1,6 +1,6 @@
 // 患者とタスクの決まりごと（画面に依存しない部分）
 
-import { uuid, ymd, dayKey, diffDays, addDays, parseYmd, md } from './util.js';
+import { uuid, ymd, dayKey, diffDays, addDays, parseYmd, md, esc } from './util.js';
 import { openCultures, clinicalCount, endOpenMeds, todayClinical, cultureTitle, medFinalLabel, cultureOpen, cultureDue, medFinal, endMed } from './meds.js';
 import { endOpenFeeds } from './nutrition.js';
 
@@ -73,6 +73,15 @@ export function wardName(s) {
 
 // ---- 担当（入院患者だけ。入っていない人は担当として扱う） ----
 export const isMine = (p) => p.mine !== false;
+
+// だれか（0.19.0〜）：あだ名が主役、識別番号は小さく。あだ名がなければ病室・ブース、それもなければ識別番号
+// 画面の中だけ。通知に出すのは今までどおり識別番号（あだ名は外に出さない）
+export const whoName = (p) => p.nickname || p.bed || p.code;
+export function whoHtml(p) {
+  const main = whoName(p);
+  const rest = [p.nickname ? p.bed : '', main === p.code ? '' : p.code].filter(Boolean);
+  return `<b class="who-n">${esc(main)}</b>${rest.length ? `<span class="who-s">${rest.map(esc).join('　')}</span>` : ''}`;
+}
 export const MINE_LABEL = (p) => (isMine(p) ? '担当' : '担当外');
 
 // ---- 病棟の流れ（転棟） ----
@@ -208,6 +217,8 @@ export function setState(t, s) {
 }
 
 export const isOpen = (t) => t.state !== 'done' && t.state !== 'none';
+// 行の並び（0.19.0〜・患者ページ）：まだのもの（未・待ち）を上、済・なしを下。その中の順はそのまま
+export const openFirst = (tasks) => [...tasks.filter(isOpen), ...tasks.filter((t) => !isOpen(t))];
 
 // タップしたときに出す選択肢
 export function stateChoices(t) {

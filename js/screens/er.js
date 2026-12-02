@@ -5,7 +5,7 @@ import { state, findPatient, savePatient, existingCodes, remember } from '../sto
 import * as M from '../model.js';
 import { go, backTo, current } from '../router.js';
 import { encryptId, randomCode } from '../crypto.js';
-import { header, chip, demo, codeText, patientCard, taskRow, taskChip, remainChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, isNeo } from './common.js';
+import { header, chip, demo, codeText, patientCard, taskRow, taskChip, remainChip, labGrid, devicesBlock, sec, emptyState, missingChip, nick, pageTabs, profileCard, miniHead, isNeo, whoHtml, whoName, progHtml } from './common.js';
 import { setPage } from './inpatient.js';
 import * as ui from '../ui.js';
 import { wardRoomFields, mineSeg, readMine, taskSets } from '../actions.js';
@@ -79,8 +79,9 @@ export const erListScreen = {
 };
 
 function nameLineHtml(p) {
-  return `<span class="code">${esc(p.code)}</span><span class="muted">${p.bed ? `　${esc(p.bed)}` : ''}　${nick(p)}</span>`;
+  return whoHtml(p);
 }
+const rowCount = (html) => (html.match(/class="trow/g) || []).length;
 
 // ---- 患者ページ ----
 export const erPatientScreen = {
@@ -101,22 +102,25 @@ export const erPatientScreen = {
       : `${sec('終わり方')}<div class="grid3">${Object.entries(M.ER_ENDINGS).map(([k, e]) => `<button class="btn3" data-act="erEnd" data-pid="${p.id}" data-type="${k}">${esc(e.label)}</button>`).join('')}</div>`;
     const page = Number(params.page) === 2 ? 2 : 1;
     if (page === 1) {
-      return `${header('患者', '救急外来')}
+      // 0.19.0〜 まだのものを上、済・なしは薄くして下へ。見出しの右に「残り 3／6」
+      const clin = clinicalTodayRows(p);
+      const rows = (list) => M.openFirst(list).map((t) => taskRow(p, t)).join('');
+      return `${header(whoName(p), '救急外来')}
       ${pageTabs(1)}
       <div class="ppage">
       ${profileCard(p)}
       ${memoRow(p)}
       ${endingBox}
-      ${listTasks.length ? `${sec(M.GROUP_TITLES[listGroup])}<div class="tlist">${listTasks.map((t) => taskRow(p, t)).join('')}</div>` : ''}
-      ${sec('検査・説明')}
-      <div class="tlist">${clinicalTodayRows(p)}${erTasks.map((t) => taskRow(p, t)).join('')}</div>
+      ${listTasks.length ? `${sec(M.GROUP_TITLES[listGroup], progHtml(listTasks.filter(M.isOpen).length, listTasks.length))}<div class="tlist">${rows(listTasks)}</div>` : ''}
+      ${sec('検査・説明', progHtml(rowCount(clin) + erTasks.filter(M.isOpen).length, rowCount(clin) + erTasks.length))}
+      <div class="tlist">${clin}${rows(erTasks)}</div>
       <div class="muted small">タップすると、状態を選んだり名前を変えたりできます。長押しで削除</div>
       <div class="grid2"><button class="btn2" data-act="addSame" data-pid="${p.id}">＋ 同じ種類を追加</button><button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスクを追加</button></div>
       ${endingButtons}
       <div class="muted small center">左右にスワイプで「詳細」へ</div>
       </div>`;
     }
-    return `${header('患者', '救急外来')}
+    return `${header(whoName(p), '救急外来')}
       ${pageTabs(2)}
       <div class="ppage">
       ${miniHead(p)}
