@@ -17,6 +17,8 @@ import * as O from './oxygen.js';
 import * as Q from './quickline.js';
 import { cmpVersion, unseenNotes, WHATS_NEW, APP_VERSION } from './version.js';
 import { tidyQueue, applyTidy } from './screens/tidy.js';
+import { todoGroups } from './screens/todo.js';
+import { addLabel } from './actions.js';
 import { checkBtn, taskRow, progHtml } from './screens/common.js';
 
 const results = [];
@@ -111,12 +113,12 @@ async function run() {
   const dev = { type: '尿カテ', insertedDate: addDays(ymd(), -13), removedDate: null };
   eq('留置14日目', M.deviceDay(dev), 14);
   ok('14日目で警告', M.deviceWarn(dev));
-  eq('入院患者の残り（回診・採血未確認）', M.openCount(ip), 2);
+  eq('入院患者の残り（回診・採血 未確認・Xp 未確認）', M.openCount(ip), 3);
   eq('採血は最初「未確認」', M.dailyGet(ip).blood, 'unknown');
   M.dailySet(ip, 'blood', 'none');
-  eq('採血なしなら残り1', M.openCount(ip), 1);
+  eq('採血なしなら残り2（回診・Xp 未確認）', M.openCount(ip), 2);
   M.dailySet(ip, 'blood', 'yes');
-  eq('採血あり（確認未）は残る', M.openCount(ip), 2);
+  eq('採血あり（確認未）は残る', M.openCount(ip), 3);
   ip.tasks.push(M.newTask({ label: '採血', group: 'inpatient', dueDate: ymd() }));
   const ip2 = { ...ip, daily: {} };
   eq('今日の採血予定があれば「あり（確認未）」', M.dailyGet(ip2).blood, 'yes');
@@ -725,10 +727,10 @@ async function run() {
   pz.devices = [{ id: 'd1', type: 'CV', insertedDate: addDays(ymd(), -20) }];
   pz.cultures = [{ id: 'c1', specimen: '血液', stage: 'submitted', submitted: addDays(ymd(), -3), due: ymd() }];
   pz.meds = [{ id: 'm1', name: 'CTRX', cat: 'abx', start: addDays(ymd(), -6), planDays: 7 }];
-  eq('延ばす：残りTODO の中身', M.remainingItems(pz).map((x) => x.type), ['daily', 'daily', 'task', 'culture', 'med', 'ic', 'device']);
+  eq('延ばす：残りTODO の中身', M.remainingItems(pz).map((x) => x.type), ['daily', 'daily', 'daily', 'task', 'culture', 'med', 'ic', 'device']);
   eq('延ばす：延ばせるのはタスク・培養・家族IC・デバイスだけ', M.postponable(pz).map((x) => x.type), ['task', 'culture', 'ic', 'device']);
   for (const it of M.postponable(pz)) M.postponeItem(pz, it, N1);
-  eq('延ばす：延ばすと今日の残りから消える（回診・採血・抗菌薬は残る）', M.remainingItems(pz).map((x) => x.type), ['daily', 'daily', 'med']);
+  eq('延ばす：延ばすと今日の残りから消える（回診・採血・Xp・抗菌薬は残る）', M.remainingItems(pz).map((x) => x.type), ['daily', 'daily', 'daily', 'med']);
   eq('延ばす：延ばしたものは「明日」に出る', M.tomorrowItems(pz).map((x) => [x.type, x.label]), [['task', 'CT'], ['culture', '血液培養 確認'], ['ic', '家族IC'], ['device', 'CV']]);
   const pt = M.newPatient({ code: 'Z2', location: 'inpatient', ward: '4E', admitDate: addDays(ymd(), -6) }, M.DEFAULT_TEMPLATES);
   pt.bloodDays = [N1, addDays(NK, 2)];
@@ -744,7 +746,7 @@ async function run() {
   const r2 = M.newPatient({ code: 'R2', location: 'inpatient', ward: '4E', admitDate: ymd(), mine: false }, M.DEFAULT_TEMPLATES);
   M.addPlanItems(r2, [{ label: 'Xp', steps: 3, dates: null }], NK);
   const er1 = M.newPatient({ code: 'E1', location: 'er' }, M.DEFAULT_TEMPLATES);
-  eq('残りのまとめ：入院患者全員（担当外も）と結果待ち。救急外来は入れない', buildRest([r1, r2, er1], NK).message, '残り 5件（担当 3・担当外 2）\n・R1：回診・採血 未確認・CT\n\n担当外\n・R2：採血 未確認・Xp\n\n結果待ち（1）\n・R1：MRI');
+  eq('残りのまとめ：入院患者全員（担当外も）と結果待ち。救急外来は入れない', buildRest([r1, r2, er1], NK).message, '残り 6件（担当 4・担当外 2）\n・R1：回診・採血 未確認・Xp 未確認・CT\n\n担当外\n・R2：採血 未確認・Xp\n\n結果待ち（1）\n・R1：MRI');
   eq('残りのまとめ：全部終わっていれば「おつかれさま」', buildRest([er1], NK, '17:30'), { title: 'MedPilot 残りのまとめ 17:30', message: '残りの TODO はありません。おつかれさま！' });
   ok('時計：このかたまりの中は昼12時', new Date().getHours() === 12 && dayKey() === ymd());
   });
@@ -773,7 +775,7 @@ async function run() {
   withNoon(() => {
     const K0 = dayKey();
     const g = M.newPatient({ code: 'G1', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
-    eq('進み具合：何もしていない日（回診・採血 未確認＝未実施）', [M.todayProgress(g), M.statusOf(g)], [{ done: 0, over: 0, todo: 2, wait: 0, left: 2, total: 2 }, 'b']);
+    eq('進み具合：何もしていない日（回診・採血 未確認・Xp 未確認＝未実施）', [M.todayProgress(g), M.statusOf(g)], [{ done: 0, over: 0, todo: 3, wait: 0, left: 3, total: 3 }, 'b']);
     M.dailySet(g, 'visit', 'done');
     M.dailySet(g, 'blood', 'yes');
     M.addPlanItems(g, [{ label: 'CT', steps: 3, dates: null }, { label: 'Xp', steps: 3, dates: null }], K0);
@@ -792,6 +794,7 @@ async function run() {
     eq('色の帯：今日の分が全部済めば緑', [M.statusOf(g), M.todayProgress(g).left], ['ok', 0]);
     const g2 = M.newPatient({ code: 'G2', location: 'inpatient', ward: '4E', admitDate: ymd(), mine: false }, M.DEFAULT_TEMPLATES);
     M.dailySet(g2, 'blood', 'none');
+    M.dailySet(g2, 'xp', 'none');
     eq('色の帯：何もなければ灰（担当外は回診を数えない）', M.statusOf(g2), 'none');
     eq('円形グラフ：何人分かを足す', M.progressSum([g, g2]).total, M.todayProgress(g).total);
     eq('印の色：未は青・済は緑（期限切れだけ赤）', [M.stateInfo({ state: 'todo', steps: 2 }).tone, M.stateInfo({ state: 'done', steps: 2 }).tone, M.BLOOD.unknown.tone], ['b', 'ok', 'b']);
@@ -808,8 +811,8 @@ async function run() {
     h.devices = [{ id: 'd1', type: '尿カテ', insertedDate: addDays(ymd(), -20) }];
     eq('全部済：できるものの数（回診・CT・嚥下評価・家族IC。採血 未確認とデバイスは残す）', M.remainingItems(h).filter((it) => M.canMarkDone(h, it)).length, 4);
     const r = M.markAllDone(h, K0);
-    eq('全部済：済にした数と残した数', r, { done: 4, left: 2 });
-    eq('全部済：タスクは済（3段階は確認済）・回診 済・家族IC 今日・採血とデバイスは残る', [h.tasks.find((t) => t.label === 'CT').state, M.dailyGet(h).visit, h.lastICDate === ymd(), M.remainingItems(h).map((it) => it.label)], ['done', 'done', true, ['今日の採血', '尿カテ']]);
+    eq('全部済：済にした数と残した数', r, { done: 4, left: 3 });
+    eq('全部済：タスクは済（3段階は確認済）・回診 済・家族IC 今日・採血・Xp（未確認）とデバイスは残る', [h.tasks.find((t) => t.label === 'CT').state, M.dailyGet(h).visit, h.lastICDate === ymd(), M.remainingItems(h).map((it) => it.label)], ['done', 'done', true, ['今日の採血', '今日の Xp', '尿カテ']]);
     M.dailySet(h, 'blood', 'yes');
     eq('全部済：採血 あり（確認未）は確認済に', [M.markAllDone(h, K0).done, M.dailyGet(h).blood], [1, 'done']);
     const done = M.doneTodayItems(h, K0).map((it) => it.label);
@@ -834,7 +837,7 @@ async function run() {
       M.addPlanItems(b, [{ label: 'CT', steps: 3, dates: null }, { label: '創部', steps: 2, dates: null }], K0);
       b.lastICDate = addDays(ymd(), -9);
       const q = tidyQueue([b, a]);
-      eq('片付ける：救急外来が先・入院は赤（家族IC）が上', [q[0].pid === a.id, q.find((e) => e.pid === b.id).key], [true, 'ic:']);
+      eq('片付ける：入院が先（赤の家族IC が上）・救急外来はあと', [q[0].pid === b.id, q[0].key, q[q.length - 1].pid === a.id], [true, 'ic:', true]);
       const it = (p, key) => M.remainingItems(p).find((x) => `${x.type}:${x.id || x.f || ''}` === key);
       const ct = b.tasks.find((t) => t.label === 'CT');
       eq('片付ける：3段階はオーダー済にできる', [await applyTidy(b, it(b, `task:${ct.id}`), 'ordered'), ct.state], ['done', 'ordered']);
@@ -942,10 +945,10 @@ async function run() {
     M.dailySet(ip, 'blood', 'yes', K0);
     ip.tasks.push(M.newTask({ label: '創部', steps: 2, group: 'inpatient' }));
     const ri = M.markEverythingDone(ip, K0);
-    eq('全部済：回診・採血（あり）は済、家族IC は残す（記録を変えない）', [ri.done, ri.left, M.dailyGet(ip, K0).visit, M.dailyGet(ip, K0).blood, ip.lastICDate], [3, 1, 'done', 'done', addDays(ymd(), -9)]);
+    eq('全部済：回診・採血（あり）は済、家族IC は残す（記録を変えない）', [ri.done, ri.left, M.dailyGet(ip, K0).visit, M.dailyGet(ip, K0).blood, ip.lastICDate], [3, 2, 'done', 'done', addDays(ymd(), -9)]);
     const op = M.newPatient({ code: 'AO', location: 'inpatient', ward: '4E', admitDate: ymd(), mine: false }, M.DEFAULT_TEMPLATES);
     const ro = M.markEverythingDone(op, K0);
-    eq('全部済：採血 未確認は残す・担当外の回診はさわらない', [ro.done, ro.left, M.dailyGet(op, K0).blood, M.dailyGet(op, K0).visit], [0, 1, 'unknown', 'todo']);
+    eq('全部済：採血 未確認は残す・担当外の回診はさわらない', [ro.done, ro.left, M.dailyGet(op, K0).blood, M.dailyGet(op, K0).visit], [0, 2, 'unknown', 'todo']);
     const ep = M.newPatient({ code: 'AL', location: 'er' }, M.DEFAULT_TEMPLATES);
     const tl = M.newTask({ label: '再評価', steps: 2, group: 'er' });
     tl.dueAt = Date.now() - 60000;
@@ -975,6 +978,43 @@ async function run() {
     ok('行：見るだけの一覧（フォローの終わったもの）では「未」も出す', />未</.test(taskRow(pp, todo, { readonly: true })));
     eq('進み具合', [/残り 3／6/.test(progHtml(3, 6)), /全部済 6/.test(progHtml(0, 6)), progHtml(0, 0)], [true, true, '']);
   }
+
+  // ---- 0.20.0：今日の Xp・TODO の見出し（入院が上）・追加ボタンの文字 ----
+  withNoon(() => {
+    const K0 = dayKey();
+    const xp = M.newPatient({ code: 'XA', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
+    eq('今日の Xp：最初は「未確認」で、残りTODO に出る', [M.dailyGet(xp, K0).xp, M.remainingItems(xp, K0).map((it) => it.label)], ['unknown', ['回診', '今日の採血', '今日の Xp']]);
+    M.dailySet(xp, 'visit', 'done', K0);
+    ok('今日の Xp：ほかを押しても、選ぶまでは記録に残さない', !('xp' in xp.daily[K0]) && M.dailyGet(xp, K0).xp === 'unknown');
+    xp.tasks.push(M.newTask({ label: '胸部Xp', steps: 3, group: 'inpatient' }));
+    eq('今日の Xp：Xp のタスクが今日あれば出さない（そのタスクで見る）', [M.dailyGet(xp, K0).xp, M.remainingItems(xp, K0).some((it) => it.f === 'xp')], ['task', false]);
+    xp.tasks.pop();
+    xp.tasks.push(M.newTask({ label: 'Xp', steps: 3, group: 'inpatient', dueDate: addDays(ymd(), 2) }));
+    eq('今日の Xp：明日以降の Xp の予定だけなら、今日は確認を出す', M.dailyGet(xp, K0).xp, 'unknown');
+    M.dailySet(xp, 'xp', 'yes', K0);
+    eq('今日の Xp：あり（確認未）は待ち、全部済で確認済に', [M.canMarkDone(xp, M.remainingItems(xp, K0).find((it) => it.f === 'xp'), K0), M.markEverythingDone(xp, K0).done, M.dailyGet(xp, K0).xp], [true, 1, 'done']);
+    eq('今日の Xp：済んだものに出る', M.doneTodayItems(xp, K0).filter((it) => it.f === 'xp').map((it) => it.state), ['あり（確認済）']);
+    const xe = M.newPatient({ code: 'XE', location: 'er' }, M.DEFAULT_TEMPLATES);
+    ok('今日の Xp：救急外来の人には出さない', !M.remainingItems(xe, K0).some((it) => it.type === 'daily'));
+
+    const mk = (code, loc, mine) => M.newPatient({ code, location: loc, ward: '4E', admitDate: ymd(), mine }, M.DEFAULT_TEMPLATES);
+    const gs = todoGroups([mk('E1', 'er'), mk('O1', 'inpatient', false), mk('M1', 'inpatient', true)]);
+    eq('TODO の順：入院（担当）→ 入院（担当外）→ 救急外来', gs.map((g) => [g.title, g.list.map((p) => p.code)]), [['入院（担当）', ['M1']], ['入院（担当外）', ['O1']], ['救急外来', ['E1']]]);
+    eq('TODO の順：担当外がいなければ「入院患者」', todoGroups([mk('M1', 'inpatient', true)])[0].title, '入院患者');
+  });
+  eq('追加ボタン：名前がなければ「追加する」・今日・日付・時刻', [
+    addLabel({ name: '' }),
+    addLabel({ name: '血糖', today: true }),
+    addLabel({ name: '血糖', dates: ['2026-12-03', '2026-12-05'], datesMode: true, today: true }),
+    addLabel({ name: '血糖', dates: [], datesMode: true, today: true }),
+    addLabel({ name: 'CT', dates: ['2026-12-03'], datesMode: true, time: { h: 9, m: 0 }, today: true }),
+    addLabel({ name: '頭部CT', time: { rel: 30 } }),
+    addLabel({ name: '頭部CT', time: { rel: 120 } }),
+    addLabel({ name: '頭部CT', time: { h: 16, m: 5 } }),
+    addLabel({ name: '頭部CT' }),
+    addLabel({ name: '電話', date: '2026-12-05' }),
+  ], ['追加する', '血糖を今日に追加', '血糖を 12/3・12/5 に追加', '日を選んでください', 'CTを 12/3 9:00 に追加', '頭部CTを30分後に追加', '頭部CTを2時間後に追加', '頭部CTを 16:05 に追加', '頭部CTを追加', '電話を 12/5 に追加']);
+  ok('追加ボタン：長い名前は短く・日が多いときは「など◯日」', addLabel({ name: 'あいうえおかきくけこさしすせそ', today: true }).startsWith('あいうえおかきくけ…') && /12\/3 など5日/.test(addLabel({ name: 'Xp', dates: ['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'], datesMode: true })));
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

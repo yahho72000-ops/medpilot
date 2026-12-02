@@ -171,6 +171,17 @@ export const BLOOD = {
   done: { text: 'あり（確認済）', short: '採血 確認済', tone: 'ok' },
 };
 export const bloodOpen = (v) => v === 'unknown' || v === 'yes';
+// 今日の Xp（0.20.0〜）：採血と同じ4つの状態。予定を入れ忘れていても気づけるように、毎日「未確認」から
+// Xp のタスクが今日あるときは 'task'（そのタスクで見るので、確認の行は出さない）
+export const XP = {
+  unknown: { text: '未確認', short: 'Xp 未確認', tone: 'b' },
+  none: { text: 'なし', short: 'Xp なし', tone: 'g' },
+  yes: { text: 'あり（確認未）', short: 'Xp 確認未', tone: 'a' },
+  done: { text: 'あり（確認済）', short: 'Xp 確認済', tone: 'ok' },
+};
+// 毎日の確認（回診のほか）：f → 名前と状態の表
+export const DAILY_CHECKS = { blood: { label: '今日の採血', table: BLOOD }, xp: { label: '今日の Xp', table: XP } };
+export const CHECK_FIELDS = ['blood', 'xp'];
 export const DEVICE_WARN_DAYS = 14;
 export const IC_WARN_DAYS = 7;
 
@@ -334,11 +345,15 @@ export const futureTasks = (p) =>
 
 // 毎日のチェック（回診・今日の採血）
 // 採血の予定日（p.bloodDays）に入っている日は、「今日の採血」が最初から「あり（確認未）」
+// 今日の Xp（0.20.0〜）：Xp のタスク（「胸部Xp」なども）がその日にあれば 'task'、なければ「未確認」。自分で選んだあとはそのまま
+const xpWord = (s) => /Xp|XP|X線|レントゲン/.test(String(s || '').normalize('NFKC'));
+export const xpTaskOn = (p, key = dayKey()) => (p.tasks || []).some((t) => t.group !== 'admit' && xpWord(t.label) && t.state !== 'none'
+  && (t.dueDate ? t.dueDate === key : isOpen(t) || (!!t.doneAt && dayKey(new Date(t.doneAt)) === key)));
 export function dailyGet(p, key = dayKey()) {
   const d = p.daily && p.daily[key];
-  if (d) return d;
+  if (d) return d.xp ? d : { ...d, xp: xpTaskOn(p, key) ? 'task' : 'unknown' };
   const bloodToday = (p.bloodDays || []).includes(key) || p.tasks.some((t) => t.dueDate === ymd() && /採血/.test(t.label) && t.state !== 'none');
-  return { visit: 'todo', blood: bloodToday ? 'yes' : 'unknown' };
+  return { visit: 'todo', blood: bloodToday ? 'yes' : 'unknown', xp: xpTaskOn(p, key) ? 'task' : 'unknown' };
 }
 
 // ---- 採血の予定日・何日かまとめて作るタスク（0.8.0〜） ----
@@ -591,7 +606,11 @@ export function planGroups(p, keep = () => true, key = dayKey()) {
 
 export function dailySet(p, field, value, key = dayKey()) {
   p.daily = p.daily || {};
-  p.daily[key] = { ...dailyGet(p, key), [field]: value };
+  const had = p.daily[key] && p.daily[key].xp;
+  const rec = { ...dailyGet(p, key), [field]: value };
+  // 今日の Xp は、自分で選んだときだけ残す（選ぶ前は、Xp のタスクがあるかどうかで毎回決める）
+  if (field !== 'xp' && !had) delete rec.xp;
+  p.daily[key] = rec;
   // 古い記録は 14 日分だけ残す
   const keys = Object.keys(p.daily).sort();
   while (keys.length > 14) delete p.daily[keys.shift()];
@@ -613,7 +632,7 @@ export function openCount(p) {
   if (p.location === 'inpatient') {
     const d = dailyGet(p);
     if (d.visit === 'todo' && isMine(p)) n++;
-    if (bloodOpen(d.blood)) n++;
+    for (const f of CHECK_FIELDS) if (bloodOpen(d[f])) n++;
   }
   return n;
 }
@@ -623,7 +642,7 @@ export function remainTone(p) {
   const open = openTasks(p);
   if (p.location === 'inpatient') {
     const d = dailyGet(p);
-    if ((d.visit === 'todo' && isMine(p)) || d.blood === 'unknown') return 'b';
+    if ((d.visit === 'todo' && isMine(p)) || d.blood === 'unknown' || d.xp === 'unknown') return 'b';
   }
   if (open.some((t) => t.state === 'todo')) return 'b';
   if (p.location !== 'past' && clinicalCount(p)) return 'b';
@@ -665,7 +684,10 @@ export function remainingItems(p, key = dayKey()) {
     const d = dailyGet(p, key);
     // 担当外の人は毎日は見ないので、回診は出さない（患者ページでは押せる）
     if (d.visit === 'todo' && isMine(p)) out.push({ type: 'daily', f: 'visit', label: '回診', state: '未', tone: 'b' });
-    if (bloodOpen(d.blood)) out.push({ type: 'daily', f: 'blood', label: '今日の採血', state: BLOOD[d.blood].text, tone: BLOOD[d.blood].tone });
+    for (const f of CHECK_FIELDS) {
+      const c = DAILY_CHECKS[f];
+      if (bloodOpen(d[f])) out.push({ type: 'daily', f, label: c.label, state: c.table[d[f]].text, tone: c.table[d[f]].tone });
+    }
   }
   const rank = (t) => (t.group === 'admit' ? 0 : GROUP_TITLES[t.group] ? 1 : 2);
   // 時刻つき（0.17.0〜）は時刻の早い順に前へ。時刻を過ぎたら赤（TODO のカードでは赤が上）
@@ -695,7 +717,7 @@ export const redFirst = (items) => items.map((it, i) => [it, i]).sort((a, b) => 
 // タスク → 済（3段階は確認済）、回診 → 済、採血 あり（確認未）→ 確認済、家族IC → 今日した、抗菌薬の最終日 → 今日で終了
 // 残すもの：採血 未確認・培養・デバイス・予定日数を過ぎた抗菌薬（1つに決められないので、選んでもらう）
 export const canMarkDone = (p, it, key = dayKey()) => it.type === 'task' || it.type === 'ic'
-  || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key).blood === 'yes'))
+  || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key)[it.f] === 'yes'))
   || (it.type === 'med' && (p.meds || []).some((m) => m.id === it.id && medFinal(m) === 'final'));
 export function markAllDone(p, key = dayKey()) {
   let done = 0;
@@ -712,7 +734,7 @@ export function markAllDone(p, key = dayKey()) {
       dailySet(p, 'visit', 'done', key);
       done++;
     } else if (it.type === 'daily') {
-      dailySet(p, 'blood', 'done', key);
+      dailySet(p, it.f, 'done', key);
       done++;
     } else if (it.type === 'ic') {
       p.lastICDate = ymd();
@@ -732,7 +754,7 @@ export function markAllDone(p, key = dayKey()) {
 export function markEverythingDone(p, key = dayKey(), apply = true) {
   const target = (t) => isOpen(t) && isDueNow(t) && t.kind !== 'ic' && (t.state === 'todo' || t.state === 'ordered' || t.state === 'resulted');
   const isTarget = (it) => (it.type === 'task' && (p.tasks || []).some((t) => t.id === it.id && target(t)))
-    || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key).blood === 'yes'));
+    || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key)[it.f] === 'yes'));
   const left = remainingItems(p, key).filter((it) => !isTarget(it)).length;
   let done = 0;
   for (const t of p.tasks || []) {
@@ -743,7 +765,7 @@ export function markEverythingDone(p, key = dayKey(), apply = true) {
   if (p.location === 'inpatient') {
     const d = dailyGet(p, key);
     if (d.visit === 'todo' && isMine(p)) { if (apply) dailySet(p, 'visit', 'done', key); done++; }
-    if (d.blood === 'yes') { if (apply) dailySet(p, 'blood', 'done', key); done++; }
+    for (const f of CHECK_FIELDS) if (d[f] === 'yes') { if (apply) dailySet(p, f, 'done', key); done++; }
   }
   return { done, left };
 }
@@ -763,7 +785,10 @@ export function doneTodayItems(p, key = dayKey()) {
   if (p.location === 'inpatient') {
     const d = dailyGet(p, key);
     if (d.visit === 'done') out.push({ type: 'daily', f: 'visit', label: '回診', state: '済', tone: 'ok' });
-    if (d.blood === 'done' || d.blood === 'none') out.push({ type: 'daily', f: 'blood', label: '今日の採血', state: BLOOD[d.blood].text, tone: d.blood === 'done' ? 'ok' : 'g' });
+    for (const f of CHECK_FIELDS) {
+      const c = DAILY_CHECKS[f];
+      if (d[f] === 'done' || d[f] === 'none') out.push({ type: 'daily', f, label: c.label, state: c.table[d[f]].text, tone: d[f] === 'done' ? 'ok' : 'g' });
+    }
   }
   if (!icTask && p.lastICDate && p.lastICDate >= key) out.push({ type: 'ic', label: '家族IC', state: '今日した', tone: 'ok' });
   for (const c of p.cultures || []) if (!cultureOpen(c) && c.doneAt && c.doneAt >= key) out.push({ type: 'culture', id: c.id, label: `${cultureTitle(c)} 確認`, state: c.stage === 'negative' ? '陰性' : '済', tone: 'ok' });
@@ -839,7 +864,7 @@ export function todayProgress(p, key = dayKey()) {
   if (p.location === 'inpatient') {
     const d = dailyGet(p, key);
     if (d.visit === 'done' && isMine(p)) done++;
-    if (d.blood === 'done') done++;
+    for (const f of CHECK_FIELDS) if (d[f] === 'done') done++;
   }
   done += (p.cultures || []).filter((c) => !cultureOpen(c) && c.doneAt && c.doneAt >= key).length;
   if (p.lastICDate && p.lastICDate >= key && !(p.tasks || []).some((t) => t.kind === 'ic' && t.state === 'done' && isToday(t.doneAt))) done++;

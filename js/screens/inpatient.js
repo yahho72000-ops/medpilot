@@ -18,7 +18,7 @@ function rowChips(p) {
   const out = [];
   const d = M.dailyGet(p);
   if (d.visit === 'todo' && M.isMine(p)) out.push(chip('回診 未', 'b'));
-  if (M.bloodOpen(d.blood)) out.push(chip(M.BLOOD[d.blood].short, M.BLOOD[d.blood].tone));
+  for (const f of M.CHECK_FIELDS) if (M.bloodOpen(d[f])) out.push(chip(M.DAILY_CHECKS[f].table[d[f]].short, M.DAILY_CHECKS[f].table[d[f]].tone));
   const open = M.openTasks(p);
   const admitOpen = open.filter((t) => t.group === 'admit').length;
   if (admitOpen) out.push(chip(`入院手続き 残り${admitOpen}`, 'b'));
@@ -132,11 +132,13 @@ export const inListScreen = {
         <div class="ptlist">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
     } else body = `${all.length ? `${filters}<div class="grid3 bulk-btns"><button class="btn3" data-act="pickMine">担当を選ぶ</button><button class="btn3" data-act="bulkTodo" data-where="in">まとめてTODO</button><button class="btn3" data-act="bulkVisit">回診まとめて済</button></div>` : ''}<div class="chips-row">${sorts}</div>
       <div class="lrows">${rows || emptyState(all.length ? `${FILTERS[filter]}の患者はいません` : '入院患者はいません')}</div>`;
-    return `${header(`入院患者　${all.length}人`, 'メニュー')}
+    // 0.20.0〜 登録は右上の小さな「＋ 登録」に（下にいつも重なっていた大きなボタンをやめて、患者が多く見えるように）
+    // 患者がまだいないときだけ、まん中に大きなボタンを出す
+    const addBtn = '<button class="mini hdr-add" data-act="goRegister" data-to="in" aria-label="入院患者を登録・読み込む">＋ 登録</button>';
+    return `${header(`入院患者　${all.length}人`, 'メニュー', addBtn)}
       ${all.length ? listTabs(view, tabs) : ''}
       <div class="ppage">${body}</div>
-      ${view !== 'list' ? '' : `<div class="bottom-space"></div>
-      <button class="btn fixed-bottom" data-act="goRegister" data-to="in">＋ 入院患者を登録・読み込む</button>`}`;
+      ${all.length ? '' : '<button class="btn" data-act="goRegister" data-to="in">＋ 入院患者を登録・読み込む</button>'}`;
   },
   actions: {
     ...viewActionsFor(IN_VIEWS),
@@ -247,17 +249,22 @@ function wardBlock(p) {
 }
 
 // 回診・今日の採血の行。0.19.0〜 済んだ行（fin）は薄くして下へ回すので、まだの行と分けて返す。「未」の印は出さない
+// 0.20.0〜 今日の Xp も（Xp のタスクが今日あるときは出さない。そのタスクで見るので）
 function dailyRows(p) {
   const d = M.dailyGet(p);
   const visitFin = d.visit === 'done';
-  const b = M.BLOOD[d.blood] || M.BLOOD.unknown;
-  const bloodFin = d.blood === 'done' || d.blood === 'none';
-  const bloodLook = d.blood === 'done' ? 'on' : d.blood === 'yes' ? 'mid' : d.blood === 'none' ? 'none' : '';
   const rows = [
     [visitFin, `<div class="trow${visitFin ? ' fin' : ''}" data-act="tapDaily" data-f="visit" data-pid="${p.id}">${checkBtn(p, 'visit', '', visitFin ? 'on' : '')}<div class="tlabel">回診</div><div class="tstate">${visitFin ? chip('済', 'ok') : ''}</div></div>`],
-    [bloodFin, `<div class="trow${bloodFin ? ' fin' : ''}" data-act="tapDaily" data-f="blood" data-pid="${p.id}">${checkBtn(p, 'blood', '', bloodLook)}<div class="tlabel">今日の採血</div><div class="tstate">${chip(b.text, b.tone)}</div></div>`],
   ];
-  return { open: rows.filter(([fin]) => !fin).map(([, h]) => h), fin: rows.filter(([fin]) => fin).map(([, h]) => h) };
+  for (const f of M.CHECK_FIELDS) {
+    const c = M.DAILY_CHECKS[f];
+    const v = d[f];
+    if (!c.table[v]) continue;
+    const fin = v === 'done' || v === 'none';
+    const look = v === 'done' ? 'on' : v === 'yes' ? 'mid' : v === 'none' ? 'none' : '';
+    rows.push([fin, `<div class="trow${fin ? ' fin' : ''}" data-act="tapDaily" data-f="${f}" data-pid="${p.id}">${checkBtn(p, f, '', look)}<div class="tlabel">${c.label}</div><div class="tstate">${chip(c.table[v].text, c.table[v].tone)}</div></div>`]);
+  }
+  return { open: rows.filter(([fin]) => !fin).map(([, h]) => h), fin: rows.filter(([fin]) => fin).map(([, h]) => h), count: rows.length };
 }
 const rowCount = (html) => (html.match(/class="trow/g) || []).length;
 
@@ -296,7 +303,7 @@ export const inPatientScreen = {
       const clin = clinicalTodayRows(p);
       const rows = (list) => M.openFirst(list).map((t) => taskRow(p, t)).join('');
       const todayOpen = daily.open.length + rowCount(clin) + todayTasks.filter(M.isOpen).length;
-      const todayAll = 2 + rowCount(clin) + todayTasks.length;
+      const todayAll = daily.count + rowCount(clin) + todayTasks.length;
       return `${header(whoName(p), '入院患者')}
       ${pageTabs(1)}
       <div class="ppage">

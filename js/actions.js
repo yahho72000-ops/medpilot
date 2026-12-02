@@ -177,6 +177,7 @@ function pickName(name, el) {
   $$('.chips-row .pill[data-name], .chips-row .pill[data-preset]').forEach((b) => b.classList.toggle('on', b === el));
   const err = $('#sheet-err');
   if (err) err.textContent = '';
+  updateAddLabel();
 }
 async function removeName(name, el) {
   const h = state.meta.history;
@@ -240,6 +241,42 @@ function readTime() {
 }
 const timeDesc = (spec, dates) => (dates && dates.length ? `${dates.map(md).join('・')} ${spec.h}:${String(spec.m).padStart(2, '0')}` : M.timeText(M.timeAt(spec)));
 
+// 「追加する」ボタンに、何をいつ入れるかを出す（0.20.0〜）：「血糖を 12/3・12/5 に追加」「頭部CTを30分後に追加」
+// カレンダーを開くと名前の欄が上に流れて見えなくなるので、押す前にボタンで確かめられるように
+// 名前の部分と、うしろ（「を今日に追加」）に分けて返す。名前がないときは name が空
+export function addParts({ name = '', dates = null, datesMode = false, date = '', time = null, today = false } = {}) {
+  const n = String(name).trim();
+  if (!n) return { name: '', rest: '追加する' };
+  if (datesMode && !(dates && dates.length)) return { name: '', rest: '日を選んでください' };
+  const day = dates && dates.length ? (dates.length <= 3 ? dates.map(md).join('・') : `${md(dates[0])} など${dates.length}日`) : date ? md(date) : '';
+  if (time && time.rel) return { name: n, rest: `を${time.rel % 60 ? `${time.rel}分` : `${time.rel / 60}時間`}後に追加` };
+  const clockText = time ? `${time.h}:${String(time.m).padStart(2, '0')}` : '';
+  if (day) return { name: n, rest: `を ${day}${clockText ? ` ${clockText}` : ''} に追加` };
+  if (clockText) return { name: n, rest: `を ${clockText} に追加` };
+  return { name: n, rest: today ? 'を今日に追加' : 'を追加' };
+}
+export function addLabel(o = {}) {
+  const { name, rest } = addParts(o);
+  return `${name.length > 10 ? `${name.slice(0, 9)}…` : name}${rest}`;
+}
+function updateAddLabel() {
+  const btn = $('.sheet [data-act="taskOk"], .sheet [data-act="taskOkMulti"]');
+  const inp = $('#sheet-input');
+  if (!btn || !inp) return;
+  const when = $('.seg[data-pick="when"] .on');
+  const datesMode = !!when && when.dataset.v === 'dates';
+  const dateEl = $('#sheet-date');
+  const { name, rest } = addParts({ name: inp.value, dates: datesMode ? calSelected() : null, datesMode, date: dateEl ? dateEl.value : '', time: readTime(), today: !!when });
+  // 長い名前は名前のほうを縮める（「いつ」は切らない）
+  btn.innerHTML = name ? `<span class="al-n">${esc(name)}</span><span class="al-w">${esc(rest)}</span>` : esc(rest);
+}
+// 小窓の中で何か変わるたびに、ボタンの文字を作り直す
+function watchAddLabel() {
+  const sh = $('.sheet');
+  if (!sh) return;
+  for (const ev of ['input', 'change', 'picked']) sh.addEventListener(ev, () => updateAddLabel());
+}
+
 // 救急外来・フォローのタスクの小窓。sets：救急外来のセット（色の付いたボタン、0.17.0〜）
 async function taskSheet(p, { title = 'タスクを追加', withDate = false, defaultDate = '', sets = [] } = {}) {
   const setNames = new Set(sets.map((x) => x.name));
@@ -255,10 +292,11 @@ async function taskSheet(p, { title = 'タスクを追加', withDate = false, de
     ${withDate ? `<label class="lbl" for="sheet-date">日付（予定・期限）</label><input id="sheet-date" type="date" value="${esc(defaultDate)}">` : ''}
     ${helpFold([sug.length ? NAMES_NOTE : '', setBtns ? '色の付いたボタンはセットです。押すと、まとめてすぐ足します。' : '', '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', TIME_HELP()])}
     <div class="err" id="sheet-err"></div>
-    <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOk">追加する</button></div>`;
+    <div class="grid2 add-row"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOk">追加する</button></div>`;
   const pr = ui.custom(html);
   watchSteps();
   watchTime();
+  watchAddLabel();
   $('#sheet-input').addEventListener('input', () => $$('.chips-row .pill.on').forEach((b) => b.classList.remove('on')));
   return pr;
 }
@@ -287,10 +325,11 @@ function taskSheetMulti({ title = 'タスクを追加' } = {}) {
     ${timeRow()}
     ${helpFold([NAMES_NOTE, sets ? '色の付いたボタンはセットです。今日ならすぐ足します。日付を選んでから押すと、その日を「その日」にして足します。' : '', '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', '「オーダー → 確認」のものを日付つきで入れると、「オーダー済（結果待ち）」から始まります（時刻を付けたものは「未」から）。', TIME_HELP()])}
     <div class="err" id="sheet-err"></div>
-    <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOkMulti">追加する</button></div>`);
+    <div class="grid2 add-row"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOkMulti">追加する</button></div>`);
   $('#sheet-input').addEventListener('input', updateTaskSheet);
   watchSteps();
   watchTime();
+  watchAddLabel();
   $('.seg[data-pick="when"]').addEventListener('picked', (e) => {
     $('#ts-cal').classList.toggle('hidden', e.detail.value !== 'dates');
   });
@@ -673,6 +712,15 @@ export async function showIdSheet(p) {
 
 const clock = (ms) => { const d = new Date(ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
+// 回診・今日の採血・今日の Xp の「元に戻す」。今日の Xp は、選ぶ前（自動で決まる状態）に戻すときは記録ごと消す
+const xpStored = (p) => !!(p.daily && p.daily[dayKey()] && p.daily[dayKey()].xp);
+function restoreDaily(p, f, cur, stored) {
+  if (f === 'xp' && !stored) {
+    const r = p.daily && p.daily[dayKey()];
+    if (r) delete r.xp;
+  } else M.dailySet(p, f, cur);
+}
+
 // タイマーの時間を選び直す
 async function changeTimer(p, t) {
   if (!N.canNotify()) {
@@ -975,20 +1023,24 @@ export const patientActions = {
   },
 
   // ---- 回診・今日の採血（患者ページと残りTODOのページから） ----
+  // 0.20.0〜 今日の Xp も同じ（f = 'xp'）
   async tapDaily(ds) {
     const p = P(ds);
     const d = M.dailyGet(p);
     const isVisit = ds.f === 'visit';
+    const check = M.DAILY_CHECKS[ds.f];
+    const name = isVisit ? '回診' : check.label;
     const opts = isVisit
       ? [['todo', '未'], ['done', '済']]
-      : Object.entries(M.BLOOD).map(([k, b]) => [k, b.text]);
+      : Object.entries(check.table).map(([k, b]) => [k, b.text]);
     const cur = d[ds.f];
-    const v = await ui.choose(isVisit ? '回診' : '今日の採血', '', opts.map(([k, l]) => ({ v: k, label: l, tone: k === cur ? 'btn' : 'btn2' })));
+    const stored = xpStored(p);
+    const v = await ui.choose(name, '', opts.map(([k, l]) => ({ v: k, label: l, tone: k === cur ? 'btn' : 'btn2' })));
     if (!v || v === cur) return;
     M.dailySet(p, ds.f, v);
     await savePatient(p);
     render();
-    ui.toast(`${isVisit ? '回診' : '今日の採血'}：${opts.find(([k]) => k === v)[1]}`, async () => { M.dailySet(p, ds.f, cur); await savePatient(p); render(); });
+    ui.toast(`${name}：${opts.find(([k]) => k === v)[1]}`, async () => { restoreDaily(p, ds.f, cur, stored); await savePatient(p); render(); });
   },
 
   // ---- 丸いチェック（0.10.2〜）：1タップで済・次の段階へ（元に戻すあり） ----
@@ -1003,8 +1055,9 @@ export const patientActions = {
       if ((M.isAdmitBlood(t) || M.isAdmitXp(t)) && M.isOpen(t) && p.location === 'inpatient') return patientActions.tapTask(ds);
       return applyTaskState(p, t, M.quickNext(t));
     }
-    if (k === 'visit' || k === 'blood') {
+    if (k === 'visit' || M.DAILY_CHECKS[k]) {
       const cur = M.dailyGet(p)[k];
+      const stored = xpStored(p);
       let next = null;
       if (k === 'visit') next = cur === 'done' ? 'todo' : 'done';
       else if (cur === 'yes') next = 'done';
@@ -1013,8 +1066,8 @@ export const patientActions = {
       M.dailySet(p, k, next);
       await savePatient(p);
       render();
-      const text = k === 'visit' ? `回診：${next === 'done' ? '済' : '未'}` : `今日の採血：${M.BLOOD[next].text}`;
-      ui.toast(text, async () => { M.dailySet(p, k, cur); await savePatient(p); render(); });
+      const text = k === 'visit' ? `回診：${next === 'done' ? '済' : '未'}` : `${M.DAILY_CHECKS[k].label}：${M.DAILY_CHECKS[k].table[next].text}`;
+      ui.toast(text, async () => { restoreDaily(p, k, cur, stored); await savePatient(p); render(); });
       return;
     }
     if (k === 'ic') {
@@ -1100,7 +1153,7 @@ export const patientActions = {
     if (!dates.length) return void ($('#sheet-err').textContent = '先にカレンダーで「その日」にする日を選んでから、セットを押してください');
     ui.resolveSheet({ set: ds.v, dates });
   },
-  calDay(ds, el) { toggleCalDay(el); },
+  calDay(ds, el) { toggleCalDay(el); updateAddLabel(); },
   datesOk() { ui.resolveSheet(calSelected()); },
 
   // ---- 患者を選ぶ小窓（まとめてTODO・回診をまとめて済） ----

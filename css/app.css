@@ -831,3 +831,21 @@ body.has-sheet #toast-layer, body.has-nav.has-sheet #toast-layer { bottom: auto;
 /* セットのボタンの色（新しい見た目でも色を付ける。前は .neo .pill に負けて、ふつうのボタンと同じ色だった） */
 .neo .pill.set { border-color: #0FA3B1; color: #35c2cf; font-weight: 700; }
 html.neo[data-theme="light"] .pill.set { color: #0b7f8a; }
+
+/* ---- 0.20.0：TODO の見出し・入院患者の一覧の上を軽く・追加ボタンに中身 ---- */
+.todo-sec { display: flex; align-items: center; gap: 10px; margin: 12px 2px 0; font-size: .92rem; }
+.todo-sec:first-child { margin-top: 2px; }
+.todo-sec-t { font-weight: 800; color: var(--text); white-space: nowrap; }
+.todo-sec .muted { white-space: nowrap; font-size: .85rem; }
+.todo-sec-line { flex: 1; height: 1px; background: var(--line2, var(--line)); }
+.hdr-add { font-weight: 700; padding: 6px 10px; white-space: nowrap; }
+.ctrl { background: transparent; border: none; padding: 0; gap: 6px; }
+.ctrl .seg.filt button, .ctrl .sortbtn { min-height: 36px; }
+.ctrl .bulk-btns { gap: 6px; }
+.ctrl .bulk-btns .btn3 { flex-direction: row; gap: 4px; min-height: 36px; padding: 4px 6px; white-space: nowrap; font-size: .78rem; }
+.ctrl .bulk-btns .btn3 .ic { width: 15px; height: 15px; flex: 0 0 15px; }
+.add-row { grid-template-columns: 1fr 2fr; }
+.add-row .btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 8px; padding-right: 8px; }
+.add-row .btn { display: flex; align-items: center; justify-content: center; }
+.al-n { flex: 0 1 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-w { flex: 0 0 auto; white-space: pre; }

@@ -6,10 +6,19 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.19.0';
+export const APP_VERSION = '0.20.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.20.0',
+    items: [
+      '入院患者に「今日の Xp」の確認を毎日出します（採血と同じ。Xp のタスクが今日ある人には出しません）',
+      'TODO 画面を見出しで区切りました。順は 入院（担当）→ 入院（担当外）→ 救急外来',
+      '「追加する」ボタンに中身が出ます（例：「血糖を 12/3・12/5 に追加」）',
+      '入院患者の一覧：「登録」は右上の小さなボタンに。上の道具を1行にして、患者が多く見えます',
+    ],
+  },
   {
     v: '0.19.0',
     items: [

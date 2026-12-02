@@ -1,5 +1,5 @@
 // 片付ける（0.16.0〜）：TODO の残りを1件ずつ大きく出して、済・明日へ・削除・とばすを押すだけ
-// 忙しくてチェックできなかった日に、帰る前にまとめて整理する。並びは TODO の画面と同じ（救急外来 → 入院、カードの中は赤が上）
+// 忙しくてチェックできなかった日に、帰る前にまとめて整理する。並びは TODO の画面と同じ（入院 → 救急外来、カードの中は赤が上）
 // 「1つ戻す」で前の1件に戻って、した操作も元に戻る。終わったら「おつかれさま！」と数
 
 import { esc, ymd, addDays, diffDays } from '../util.js';
@@ -11,6 +11,7 @@ import { go, back, render } from '../router.js';
 import * as ui from '../ui.js';
 import { header, chip, nick } from './common.js';
 import { afterChange } from '../actions.js';
+import { todoGroups } from './todo.js';
 
 // 今の片付け（画面を閉じても、開き直すまでは残る）
 let T = null;
@@ -18,12 +19,10 @@ let T = null;
 const keyOf = (it) => `${it.type}:${it.id || it.f || ''}`;
 const whereText = (p) => (p.location === 'er' ? '救急外来' : `入院${M.hospitalDay(p)}日目${M.isMine(p) ? '' : '・担当外'}`);
 
-// TODO の画面と同じ順で、今の残りを並べる
+// TODO の画面と同じ順で、今の残りを並べる（0.20.0〜 入院（担当）→ 入院（担当外）→ 救急外来）
 export function tidyQueue(patients = state.patients) {
-  const er = M.sortEr(patients.filter((p) => p.location === 'er'));
-  const inp = M.sortInpatients(patients.filter((p) => p.location === 'inpatient'), (state.meta.settings || {}).inpatientSort || 'days');
   const out = [];
-  for (const p of [...er, ...inp]) for (const it of M.redFirst(M.remainingItems(p))) out.push({ pid: p.id, key: keyOf(it) });
+  for (const g of todoGroups(patients)) for (const p of g.list) for (const it of M.redFirst(M.remainingItems(p))) out.push({ pid: p.id, key: keyOf(it) });
   return out;
 }
 
@@ -53,8 +52,9 @@ function buttonsFor(p, it) {
   }
   if (it.type === 'daily' && it.f === 'visit') return B('done', '済', 'btn');
   if (it.type === 'daily') {
-    return M.dailyGet(p).blood === 'yes'
-      ? B('b:done', '確認済', 'btn') + B('b:none', 'なし（採らなかった）')
+    const none = it.f === 'xp' ? 'なし（撮らなかった）' : 'なし（採らなかった）';
+    return M.dailyGet(p)[it.f] === 'yes'
+      ? B('b:done', '確認済', 'btn') + B('b:none', none)
       : B('b:done', 'あり（確認済）', 'btn') + B('b:yes', 'あり（確認未）') + B('b:none', 'なし');
   }
   if (it.type === 'ic') return B('done', '今日した', 'btn') + B('later', '明日へ');
@@ -91,7 +91,7 @@ export async function applyTidy(p, it, v) {
   }
   if (it.type === 'daily') {
     if (it.f === 'visit' && v === 'done') { M.dailySet(p, 'visit', 'done'); return 'done'; }
-    if (it.f === 'blood' && v.startsWith('b:')) { M.dailySet(p, 'blood', v.slice(2)); return 'done'; }
+    if (M.DAILY_CHECKS[it.f] && v.startsWith('b:')) { M.dailySet(p, it.f, v.slice(2)); return 'done'; }
     return null;
   }
   if (it.type === 'ic') {

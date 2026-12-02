@@ -113,7 +113,7 @@ export function handoffItems(p, labItems = [], now = Date.now()) {
   }
   if (p.location === 'inpatient') {
     const d = M.dailyGet(p);
-    if (M.bloodOpen(d.blood)) todo.push(`今日の採血：${M.BLOOD[d.blood].text}`);
+    for (const f of M.CHECK_FIELDS) if (M.bloodOpen(d[f])) todo.push(`${M.DAILY_CHECKS[f].label}：${M.DAILY_CHECKS[f].table[d[f]].text}`);
   }
   for (const m of p.meds || []) { const l = K.medFinalLabel(m, day); if (l) todo.push(l); }
   for (const c of K.openCultures(p)) {

@@ -194,6 +194,7 @@ export function buildMorning(patients, day) {
 function restLabel(it) {
   if (it.type === 'daily' && it.f === 'visit') return '回診';
   if (it.type === 'daily' && it.f === 'blood') return it.state === M.BLOOD.unknown.text ? '採血 未確認' : '採血 確認';
+  if (it.type === 'daily' && it.f === 'xp') return it.state === M.XP.unknown.text ? 'Xp 未確認' : 'Xp 確認';
   if (it.type === 'device') return `${it.label} ${it.state}`;
   if (it.type === 'task' && it.state === '期限切れ') return `${it.label}（期限切れ）`;
   return it.label;

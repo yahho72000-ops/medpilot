@@ -33,7 +33,7 @@ const ACT = {
 
 function itemCheck(p, it) {
   if (it.type === 'task') return checkBtn(p, 'task', `data-tid="${it.id}"`);
-  if (it.type === 'daily') return checkBtn(p, it.f, '', it.f === 'blood' && M.dailyGet(p).blood === 'yes' ? 'mid' : '');
+  if (it.type === 'daily') return checkBtn(p, it.f, '', it.f !== 'visit' && M.dailyGet(p)[it.f] === 'yes' ? 'mid' : '');
   if (it.type === 'culture') return checkBtn(p, 'culture', `data-cid="${it.id}"`);
   if (it.type === 'med') return checkBtn(p, 'med', `data-mid="${it.id}"`);
   if (it.type === 'device') return checkBtn(p, 'device', `data-did="${it.id}"`);
@@ -80,19 +80,30 @@ export function doneSection(list) {
 }
 
 // postpone：入院の担当TODO・担当外TODO だけ、いちばん下に「まとめて延ばす」（0.12.0〜）
-export function todoView(list, sub = (p) => '', { doneText = '残りの TODO はありません。', note = '', postpone = '' } = {}) {
+// groups（0.20.0〜・TODO の画面）：[{ title, list }]。見出し（「入院（担当）　5人・残り 13」）で区切る。残りのない組は出さない
+export function todoView(list, sub = (p) => '', { doneText = '残りの TODO はありません。', note = '', postpone = '', groups = null } = {}) {
   // カードの中は赤（期限切れ・警告）を上に（0.15.0〜）
-  const cards = list.map((p) => ({ p, items: M.redFirst(M.remainingItems(p)) })).filter((x) => x.items.length);
+  const cardOf = (p) => ({ p, items: M.redFirst(M.remainingItems(p)) });
+  const cards = list.map(cardOf).filter((x) => x.items.length);
   if (!cards.length) {
     return `<div class="card done-card"><div class="done-title">おつかれさま！</div><div class="muted">${esc(doneText)}</div></div>${doneSection(list)}`;
   }
   const canPostpone = postpone && cards.some(({ p }) => M.postponable(p).length);
   // 「全部済」（0.15.0〜）：1タップで済にできるものが2つ以上あるカードだけ
   const allBtn = (p, items) => (items.filter((it) => M.canMarkDone(p, it)).length >= 2 ? `<button class="mini todo-all" data-act="allDone" data-pid="${p.id}">全部済</button>` : '');
-  return `${cards.map(({ p, items }) => `<div class="card todo-card st-${M.statusOf(p)}">
+  const cardHtml = ({ p, items }) => `<div class="card todo-card st-${M.statusOf(p)}">
       <div class="todo-top"><button class="todo-head" data-act="openPatient" data-id="${p.id}">${whoHtml(p)}<span class="muted small todo-sub">${esc(sub(p))}　›</span></button>${allBtn(p, items)}<button class="mini todo-add" data-act="addTask" data-pid="${p.id}" aria-label="${esc(whoName(p))} にタスクを足す">＋</button></div>
       <div class="tlist">${items.map((it) => itemRow(p, it)).join('')}</div>
-    </div>`).join('')}
+    </div>`;
+  const body = groups
+    ? groups.map((g) => {
+      const cs = g.list.map(cardOf).filter((x) => x.items.length);
+      if (!cs.length) return '';
+      const n = cs.reduce((s, x) => s + x.items.length, 0);
+      return `<div class="todo-sec"><span class="todo-sec-t">${esc(g.title)}</span><span class="muted">${cs.length}人・残り ${n}</span><span class="todo-sec-line" aria-hidden="true"></span></div>${cs.map(cardHtml).join('')}`;
+    }).join('')
+    : cards.map(cardHtml).join('');
+  return `${body}
     ${canPostpone ? `<button class="btn2" data-act="bulkSnooze" data-scope="${postpone}">まとめて延ばす（今日やらなくていいもの）</button>` : ''}
     <div class="muted small center">左の丸で済。長押しで削除。結果待ち（オーダー済）と明日以降の予定は出しません${note ? `<br>${esc(note)}` : ''}</div>
     ${doneSection(list)}`;
@@ -139,19 +150,28 @@ export function viewActionsFor(order) {
 }
 export const viewActions = viewActionsFor(['list', 'todo']);
 
-// ---- TODO の画面（0.14.0〜・下のナビの「TODO」）：救急外来と入院患者（担当・担当外）の残りを全部同じように並べる ----
+// ---- TODO の画面（0.14.0〜・下のナビの「TODO」）：救急外来と入院患者（担当・担当外）の残りを同じカードで並べる ----
+// 0.20.0〜 見出しで区切る。順は 入院（担当）→ 入院（担当外）→ 救急外来（ユーザー：「基本入院患者を上にしてね」）
 // 今日｜明日（明日は入院患者だけ）。いちばん下に「まとめて延ばす」（入院患者のものだけ延ばせる）
 const whereText = (p) => (p.location === 'er' ? '救急外来' : `入院${M.hospitalDay(p)}日目${M.isMine(p) ? '' : '・担当外'}`);
+// TODO の画面の順（片付けるも同じ順）
+export function todoGroups(patients = state.patients) {
+  const er = M.sortEr(patients.filter((p) => p.location === 'er'));
+  const inp = M.sortInpatients(patients.filter((p) => p.location === 'inpatient'), (state.meta.settings || {}).inpatientSort || 'days');
+  const mine = inp.filter(M.isMine);
+  const other = inp.filter((p) => !M.isMine(p));
+  return [{ title: other.length ? '入院（担当）' : '入院患者', list: mine }, { title: '入院（担当外）', list: other }, { title: '救急外来', list: er }];
+}
 export const todoAllScreen = {
   render(params = {}) {
     const day = params.day === 'tomorrow' ? 'tomorrow' : 'today';
-    const er = M.sortEr(state.patients.filter((p) => p.location === 'er'));
-    const inp = M.sortInpatients(state.patients.filter((p) => p.location === 'inpatient'), state.meta.settings.inpatientSort || 'days');
-    const all = [...er, ...inp];
+    const groups = todoGroups();
+    const inp = [...groups[0].list, ...groups[1].list];
+    const all = [...inp, ...groups[2].list];
     const n = M.remainingCount(all);
     const body = day === 'tomorrow'
       ? `${tomorrowView(inp, whereText)}<div class="muted small center">明日の予定は入院患者だけです</div>`
-      : todoView(all, whereText, { doneText: '救急外来・入院患者とも、残りの TODO はありません。', postpone: inp.length ? 'all' : '' });
+      : todoView(all, (p) => (p.location === 'er' ? '' : `入院${M.hospitalDay(p)}日目`), { doneText: '救急外来・入院患者とも、残りの TODO はありません。', postpone: inp.length ? 'all' : '', groups });
     // 「片付ける」（0.16.0〜）：残りを1件ずつ（今日の残りがあるときだけ）
     // 「全部済にする」（0.18.0〜）：休みの日・忙しかった日に、全員分を1回で（済にできるものがあるときだけ）
     const tidy = day === 'today' && n ? '<button class="btn2 tidy-go" data-act="tidyStart">片付ける（1件ずつ）</button>' : '';
