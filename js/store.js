@@ -37,6 +37,27 @@ const DEFAULT_SETTINGS = { theme: 'dark', font: 'm', design: 'crimson', cardStyl
 // 自動ロックまでの時間（分）。0.15.0〜 設定で選ぶ
 export const LOCK_CHOICES = [5, 10, 15];
 export const lockMinutes = () => (LOCK_CHOICES.includes(state.meta.settings && state.meta.settings.lockMin) ? state.meta.settings.lockMin : 5);
+// 開けたあと、ロックしない時間（0.22.0〜・分。0＝なし。はじめは 60）
+// ユーザー：「１回フェイスIDで開けたら1時間は再ログイン不要にしてほしい」。PIN で開けたときも同じ
+// アプリを閉じても（iPhone がアプリを終わらせても）、開けた時刻（security.openedAt）から数える。「今すぐロック」で終わる
+export const STAY_CHOICES = [0, 30, 60];
+export const stayMinutes = () => (STAY_CHOICES.includes(state.meta.settings && state.meta.settings.stayMin) ? state.meta.settings.stayMin : 60);
+export const stayText = (n) => (n === 0 ? 'なし' : n === 60 ? '1時間' : `${n}分`);
+export function openUntil() {
+  const t = state.meta.security && state.meta.security.openedAt;
+  return t && stayMinutes() ? t + stayMinutes() * 60000 : 0;
+}
+// ロックするか：開けてから決めた時間はロックしない。そのあとは、さわらないまま lockMs たったらロック
+export function lockDue({ now, unlocked, lastActive, until = 0, lockMs }) {
+  if (!unlocked) return false;
+  if (now < until) return false;
+  return now - lastActive > lockMs;
+}
+// 起動したときに、まだ開いたままでよいか（開けた時刻が今より後なのはおかしいので開けない）
+export const stillOpen = (now = Date.now()) => {
+  const t = state.meta.security && state.meta.security.openedAt;
+  return !!t && t <= now && now < openUntil();
+};
 const META_KEYS = ['security', 'settings', 'templates', 'labItems', 'history', 'idKeys', 'favMeds', 'notifyQueue', 'notifyState', 'favFeeds', 'diet', 'backupInfo', 'taskSets'];
 
 const clone = (x) => JSON.parse(JSON.stringify(x));

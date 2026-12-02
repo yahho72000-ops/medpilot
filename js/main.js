@@ -1,6 +1,6 @@
 // MedPilot の起動、画面の登録、タップ・長押しの受け付け、自動ロック
 
-import { state, init, onPatientsChanged, lockMinutes } from './store.js';
+import { state, init, onPatientsChanged, lockMinutes, lockDue, openUntil, stillOpen } from './store.js';
 import { register, go, back, actionFor, current, getStack, onRender } from './router.js';
 import * as ui from './ui.js';
 import { patientActions } from './actions.js';
@@ -11,7 +11,7 @@ import { labImportScreen, labConfirmScreen } from './screens/lab.js';
 import { followupScreen, pastScreen, pastViewScreen } from './screens/followup.js';
 import { settingsScreen, tplEditScreen, labItemsScreen, notifySettingsScreen, favMedsScreen, nutriSettingsScreen, taskSetsScreen, taskSetEditScreen, applyLook } from './screens/settings.js';
 import { quickLineScreen } from './screens/quickline.js';
-import { lockScreen, setupScreen, lock } from './screens/lock.js';
+import { lockScreen, setupScreen, lock, resumeOpen } from './screens/lock.js';
 import { graphScreen } from './screens/graph.js';
 import { cultureImportScreen, cultureConfirmScreen } from './screens/culture.js';
 import { summaryImportScreen, summaryConfirmScreen, summaryBulkScreen, summaryActions } from './screens/summary.js';
@@ -204,8 +204,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---- 自動ロックと、切り替え時に画面を隠す ----
+// 0.22.0〜 開けてから1時間（設定で変えられる）はロックしない
 function needLock() {
-  return state.unlocked && Date.now() - state.lastActive > lockAfterMs();
+  return lockDue({ now: Date.now(), unlocked: state.unlocked, lastActive: state.lastActive, until: openUntil(), lockMs: lockAfterMs() });
 }
 // 開いたまま決めた時間さわらなかったときは、Face ID を自動では出さない（戻ってきてボタンを押す）
 setInterval(() => {
@@ -258,6 +259,8 @@ async function boot() {
   onPatientsChanged(() => renderNav());
   startNotify();
   if (!state.meta.security.pin) go('setup', { step: 'welcome' }, { reset: true });
+  // 開けてから1時間以内なら、iPhone がアプリを終わらせていても PIN・Face ID なしで開く（0.22.0〜）
+  else if (stillOpen()) resumeOpen();
   else go('lock', {}, { reset: true });
   registerSW();
 }

@@ -1,7 +1,7 @@
 // 設定・ひな形の編集・検査項目
 
 import { esc, uuid, $ } from '../util.js';
-import { state, saveMeta, setDemo, clearDemo, wipeAll, lockMinutes, LOCK_CHOICES } from '../store.js';
+import { state, saveMeta, setDemo, clearDemo, wipeAll, lockMinutes, LOCK_CHOICES, stayMinutes, stayText, STAY_CHOICES } from '../store.js';
 import * as M from '../model.js';
 import { go, render, current } from '../router.js';
 import { header, sec, isNeo } from './common.js';
@@ -77,6 +77,7 @@ export const settingsScreen = {
         ${row('changePin', 'PIN を変える', '›', '', ['lock', C.gray])}
         ${row('faceIdSetting', 'Face ID で開く', state.meta.security.passkey ? 'オン ›' : 'オフ ›', '', ['face', C.green])}
         ${row('changePassphrase', state.meta.idKeys ? '合言葉を変える' : '合言葉を設定する', '›', '', ['key', C.orange])}
+        ${row('stayOpen', '開けたあと開いたまま', `${stayText(stayMinutes())} ›`, '', ['face', C.purple])}
         ${row('lockTime', '自動ロック', `${lockMinutes()}分 ›`, '', ['history', C.indigo])}
         ${row('lockNow', '今すぐロック', '›', '', ['lock', C.blue])}
       </div>`,
@@ -156,6 +157,16 @@ export const settingsScreen = {
     changePin() { go('setup', { step: 'oldpin', mode: 'change' }); },
     // いちばん下の版の行：変わったこと（新しい2つ）をもう一度見る（0.16.0〜）
     showWhatsNew() { showNotes(WHATS_NEW.slice(0, 2), '変わったこと'); },
+    // 開けたあと開いたままにする時間（0.22.0〜・はじめは1時間）
+    async stayOpen() {
+      const cur = stayMinutes();
+      const v = await ui.choose('開けたあと開いたまま', 'Face ID か PIN で開けてから、この時間は PIN も Face ID もいりません（アプリを閉じても、iPhone の画面を消しても）。<br>そのあとは「自動ロック」の時間さわらないとロックします。「今すぐロック」でいつでもロックできます。', STAY_CHOICES.slice().reverse().map((n) => ({ v: String(n), label: stayText(n), tone: n === cur ? 'btn' : 'btn2' })));
+      if (v === null || v === undefined || v === '') return;
+      state.meta.settings.stayMin = Number(v);
+      await saveMeta('settings');
+      render();
+      ui.toast(`開けたあと開いたまま：${stayText(Number(v))}`);
+    },
     // 自動ロックまでの時間（0.15.0〜）
     async lockTime() {
       const cur = lockMinutes();

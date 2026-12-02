@@ -6,10 +6,18 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.21.1';
+export const APP_VERSION = '0.22.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.22.0',
+    items: [
+      'Face ID か PIN で開けたら、1時間は開いたまま（アプリを閉じても、画面を消しても）',
+      '時間は 設定 → セキュリティ →「開けたあと開いたまま」で、なし・30分・1時間から選べます',
+      '「今すぐロック」を押せば、すぐにロックします',
+    ],
+  },
   {
     v: '0.21.1',
     items: [

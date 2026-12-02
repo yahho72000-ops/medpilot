@@ -11,7 +11,7 @@ import * as F from './nutrition.js';
 import { handoffItems, dayStart } from './handoff.js';
 import { makePayload, sealBackup, openBackup } from './backup.js';
 import * as S from './summary.js';
-import { upgradeTemplates, upgradeTaskSets } from './store.js';
+import { upgradeTemplates, upgradeTaskSets, lockDue } from './store.js';
 import { labPrompt } from './labs.js';
 import * as O from './oxygen.js';
 import * as Q from './quickline.js';
@@ -1022,6 +1022,18 @@ async function run() {
     ok('担当外TODO：いちばん上に「全部済にする」（担当外の組）', /data-act="bulkAllDone" data-g="other">全部済にする</.test(h) && h.indexOf('bulkAllDone') < h.indexOf('todo-card'));
     ok('全部済にするは、頼んだ画面だけ（ふつうは出さない）', !/bulkAllDone/.test(todoView([q], () => '')));
   });
+
+  // ---- 0.22.0：開けたあと1時間はロックしない ----
+  {
+    const T = 1e12;
+    const H = 3600000;
+    const L = 5 * 60000;
+    const at = (now, lastActive, until) => lockDue({ now, unlocked: true, lastActive, until, lockMs: L });
+    eq('開いたまま：1時間の間は、さわらなくてもロックしない', [at(T + 30 * 60000, T, T + H), at(T + H - 1000, T, T + H)], [false, false]);
+    eq('開いたまま：1時間たったら、さわらないまま5分でロック（使っている途中では止めない）', [at(T + H + 1000, T, T + H), at(T + H + 1000, T + H - 60000, T + H), at(T + H + 5 * 60000, T + H - 60000, T + H)], [true, false, true]);
+    eq('開いたまま：なし（until 0）なら今までどおり5分', [at(T + 4 * 60000, T, 0), at(T + 6 * 60000, T, 0)], [false, true]);
+    ok('開いたまま：ロック中は何もしない', lockDue({ now: T + 2 * H, unlocked: false, lastActive: T, until: 0, lockMs: L }) === false);
+  }
   eq('追加ボタン：名前がなければ「追加する」・今日・日付・時刻', [
     addLabel({ name: '' }),
     addLabel({ name: '血糖', today: true }),

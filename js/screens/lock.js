@@ -68,6 +68,11 @@ async function tryFace(auto) {
 export function lock({ auto = true } = {}) {
   if (!state.unlocked && getStack().length && getStack()[getStack().length - 1].name === 'lock') return;
   state.unlocked = false;
+  // 開いたままの時間（0.22.0〜）は、ロックしたら終わり（「今すぐロック」のあとは、また PIN か Face ID）
+  if (state.meta.security && state.meta.security.openedAt) {
+    state.meta.security.openedAt = 0;
+    saveMeta('security').catch(() => {});
+  }
   autoTried = !auto;
   const st = getStack();
   savedStack = st.length && st[st.length - 1].name !== 'lock' && st[st.length - 1].name !== 'setup' ? st : savedStack;
@@ -77,9 +82,14 @@ export function lock({ auto = true } = {}) {
   go('lock', {}, { reset: true });
 }
 
-function unlock() {
+// fresh：PIN・Face ID で開けたとき。開けた時刻を覚えて、そこから1時間（設定）はロックしない（0.22.0〜）
+function unlock({ fresh = true } = {}) {
   state.unlocked = true;
   state.lastActive = Date.now();
+  if (fresh) {
+    state.meta.security.openedAt = Date.now();
+    saveMeta('security').catch(() => {});
+  }
   const s = savedStack;
   savedStack = null;
   setStack(s && s.length ? s : [{ name: 'menu', params: {} }]);
@@ -88,6 +98,11 @@ function unlock() {
   scheduleMorning().catch(() => {});
   // 新しい版で初めて開いたときは「変わったこと」を1回だけ（0.16.0〜）
   setTimeout(() => { maybeWhatsNew().catch(() => {}); }, 300);
+}
+
+// 起動したとき、開けてから1時間以内なら PIN・Face ID なしでメニューを開く（時間は最初に開けたときから数える）
+export function resumeOpen() {
+  unlock({ fresh: false });
 }
 
 // ---- ロック画面 ----
