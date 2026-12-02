@@ -17,7 +17,7 @@ import * as O from './oxygen.js';
 import * as Q from './quickline.js';
 import { cmpVersion, unseenNotes, WHATS_NEW, APP_VERSION } from './version.js';
 import { tidyQueue, applyTidy } from './screens/tidy.js';
-import { todoGroups } from './screens/todo.js';
+import { todoGroups, todoView } from './screens/todo.js';
 import { addLabel } from './actions.js';
 import { checkBtn, taskRow, progHtml } from './screens/common.js';
 
@@ -1016,6 +1016,11 @@ async function run() {
     eq('全部済：期限切れは済・明日以降の採血と結果待ちはそのまま', [late.state, fut.state, wait.state], ['done', 'todo', 'ordered']);
     eq('全部済：済んだあとは今日の TODO に何も残らない（家族IC などがなければ）', M.remainingItems(p, K0).length, 0);
     ok('全部済：済んだものに 採血・Xp が出る', ['今日の採血', '今日の Xp'].every((l) => M.doneTodayItems(p, K0).some((it) => it.label === l)));
+    // 0.21.1：入院の担当TODO・担当外TODO、救急外来の残りTODO のいちばん上にも「全部済にする」
+    const q = M.newPatient({ code: 'SQ', location: 'inpatient', ward: '4E', admitDate: ymd() }, M.DEFAULT_TEMPLATES);
+    const h = todoView([q], () => '', { allDone: 'other' });
+    ok('担当外TODO：いちばん上に「全部済にする」（担当外の組）', /data-act="bulkAllDone" data-g="other">全部済にする</.test(h) && h.indexOf('bulkAllDone') < h.indexOf('todo-card'));
+    ok('全部済にするは、頼んだ画面だけ（ふつうは出さない）', !/bulkAllDone/.test(todoView([q], () => '')));
   });
   eq('追加ボタン：名前がなければ「追加する」・今日・日付・時刻', [
     addLabel({ name: '' }),

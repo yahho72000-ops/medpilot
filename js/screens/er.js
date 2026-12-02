@@ -35,7 +35,7 @@ export const erListScreen = {
       ${list.length ? listTabs(params.view, [['list', '患者'], ['todo', `残りTODO ${M.remainingCount(list)}`]]) : ''}
       <div class="ppage">
       ${todo
-        ? todoView(list, (p) => `${p.visitDate.slice(5).replace('-', '/')} 来院`)
+        ? todoView(list, (p) => `${p.visitDate.slice(5).replace('-', '/')} 来院`, { allDone: 'er' })
         : `${list.length ? `<div class="${list.length >= 2 ? 'grid2' : ''}"><button class="btn3" data-act="goQuickLine">1行で入れる</button>${list.length >= 2 ? '<button class="btn3" data-act="bulkTodo" data-where="er">まとめてTODO</button>' : ''}</div>` : ''}
       ${list.length ? '<div class="muted small">並び：タスクが多い順</div>' : ''}
       ${cards || emptyState('救急外来の患者はいません')}

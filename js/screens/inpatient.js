@@ -121,8 +121,8 @@ export const inListScreen = {
       const who = M.sortInpatients(view === 'todo' ? mine : others, mode);
       const toggle = dayToggle(day, M.tomorrowCount(who));
       if (day === 'tomorrow') body = `${toggle}${tomorrowView(who, sub)}`;
-      else if (view === 'todo') body = `${toggle}${todoView(who, sub, { doneText: '担当の残りの TODO はありません。', postpone: 'mine' })}`;
-      else body = `${toggle}${todoView(who, sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）', postpone: 'other' })}`;
+      else if (view === 'todo') body = `${toggle}${todoView(who, sub, { doneText: '担当の残りの TODO はありません。', postpone: 'mine', allDone: 'mine' })}`;
+      else body = `${toggle}${todoView(who, sub, { doneText: '担当外の残りの TODO はありません。', note: '担当外の人の回診は、ここには出しません（患者ページでは押せます）', postpone: 'other', allDone: 'other' })}`;
     } else if (neo) {
       // 操作の欄（絞り込み・並べ方・まとめての操作）と患者カードを分ける
       body = `${all.length ? `<div class="ctrl">

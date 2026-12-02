@@ -81,13 +81,15 @@ export function doneSection(list) {
 
 // postpone：入院の担当TODO・担当外TODO だけ、いちばん下に「まとめて延ばす」（0.12.0〜）
 // groups（0.20.0〜・TODO の画面）：[{ title, list }]。見出し（「入院（担当）　5人・残り 13」）で区切る。残りのない組は出さない
-export function todoView(list, sub = (p) => '', { doneText = '残りの TODO はありません。', note = '', postpone = '', groups = null } = {}) {
+// allDone（0.21.1〜・入院の担当TODO・担当外TODO、救急外来の残りTODO）：いちばん上に「全部済にする」（bulkAllDone の data-g）
+export function todoView(list, sub = (p) => '', { doneText = '残りの TODO はありません。', note = '', postpone = '', groups = null, allDone = '' } = {}) {
   // カードの中は赤（期限切れ・警告）を上に（0.15.0〜）
   const cardOf = (p) => ({ p, items: M.redFirst(M.remainingItems(p)) });
   const cards = list.map(cardOf).filter((x) => x.items.length);
   if (!cards.length) {
     return `<div class="card done-card"><div class="done-title">おつかれさま！</div><div class="muted">${esc(doneText)}</div></div>${doneSection(list)}`;
   }
+  const top = allDone && list.some((p) => M.markEverythingDone(p, dayKey(), false).done) ? `<div class="todo-tools"><button class="btn2" data-act="bulkAllDone" data-g="${allDone}">全部済にする</button></div>` : '';
   const canPostpone = postpone && cards.some(({ p }) => M.postponable(p).length);
   // 「全部済」（0.15.0〜）：1タップで済にできるものが2つ以上あるカードだけ
   const allBtn = (p, items) => (items.filter((it) => M.canMarkDone(p, it)).length >= 2 ? `<button class="mini todo-all" data-act="allDone" data-pid="${p.id}">全部済</button>` : '');
@@ -105,7 +107,7 @@ export function todoView(list, sub = (p) => '', { doneText = '残りの TODO は
       return `<div class="todo-sec"><span class="todo-sec-t">${esc(g.title)}</span><span class="muted">${cs.length}人・残り ${n}</span><span class="todo-sec-line" aria-hidden="true"></span>${all}</div>${cs.map(cardHtml).join('')}`;
     }).join('')
     : cards.map(cardHtml).join('');
-  return `${body}
+  return `${top}${body}
     ${canPostpone ? `<button class="btn2" data-act="bulkSnooze" data-scope="${postpone}">まとめて延ばす（今日やらなくていいもの）</button>` : ''}
     <div class="muted small center">左の丸で済。長押しで削除。結果待ち（オーダー済）と明日以降の予定は出しません${note ? `<br>${esc(note)}` : ''}</div>
     ${doneSection(list)}`;

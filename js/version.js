@@ -6,10 +6,16 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.21.0';
+export const APP_VERSION = '0.21.1';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.21.1',
+    items: [
+      '入院患者の「担当TODO」「担当外TODO」、救急外来の「残りTODO」のいちばん上にも「全部済にする」',
+    ],
+  },
   {
     v: '0.21.0',
     items: [
