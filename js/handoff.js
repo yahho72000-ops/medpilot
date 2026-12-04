@@ -32,7 +32,7 @@ export function handoffItems(p, labItems = [], now = Date.now()) {
   let icTask = false;
   for (const t of p.tasks || []) {
     if (t.state === 'done' && today(t.doneAt)) {
-      if (t.kind === 'ic') icTask = true;
+      if (M.isIcTask(t)) icTask = true;
       done.push(`${t.label} ${TASK_DONE(t)}`);
     }
   }

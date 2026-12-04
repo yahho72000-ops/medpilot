@@ -169,6 +169,8 @@ export const BLOOD = {
   none: { text: 'なし', short: '採血 なし', tone: 'g' },
   yes: { text: 'あり（確認未）', short: '採血 確認未', tone: 'a' },
   done: { text: 'あり（確認済）', short: '採血 確認済', tone: 'ok' },
+  // 0.23.0〜 前もってオーダーしてある日（採血の予定日）は自動で「オーダー済」。TODO には出さない（ユーザー：「元々オーダーしてる血液検査がある時は血液検査確認いらない」）
+  order: { text: 'オーダー済', short: '採血 オーダー済', tone: 'a' },
 };
 export const bloodOpen = (v) => v === 'unknown' || v === 'yes';
 // 今日の Xp（0.20.0〜）：採血と同じ4つの状態。予定を入れ忘れていても気づけるように、毎日「未確認」から
@@ -343,35 +345,44 @@ export const openTasks = (p) => p.tasks.filter((t) => isOpen(t) && isDueNow(t));
 export const futureTasks = (p) =>
   p.tasks.filter((t) => isOpen(t) && t.dueDate && t.dueDate > today()).sort((a, b) => (a.dueDate < b.dueDate ? -1 : 1));
 
-// 毎日のチェック（回診・今日の採血）
-// 採血の予定日（p.bloodDays）に入っている日は、「今日の採血」が最初から「あり（確認未）」
+// 毎日のチェック（回診・今日の採血・今日の Xp）
 // 今日の Xp（0.20.0〜）：Xp のタスク（「胸部Xp」なども）がその日にあれば 'task'、なければ「未確認」。自分で選んだあとはそのまま
+// 今日の採血（0.23.0〜 Xp と同じ考え）：採血・血液検査のタスクがその日にあれば 'task'（確認の行は出さない）、
+// 採血の予定日（p.bloodDays・前もってオーダー）なら「オーダー済」（TODO に出さない）、どちらもなければ「未確認」
+// その日のタスクか：日付つきはその日。日付なしは、未（TODO に出ている）・その日に作った・その日に済んだ・入院した日の救急外来のもの
+const onDay = (ms, key) => !!ms && dayKey(new Date(ms)) === key;
+export const taskOnDay = (p, t, key = dayKey()) => t.group !== 'admit' && t.state !== 'none' && (t.dueDate ? t.dueDate === key
+  : t.state === 'todo' || onDay(t.createdAt, key) || onDay(t.doneAt, key) || (t.group === 'er' && p.admitDate === key));
 const xpWord = (s) => /Xp|XP|X線|レントゲン/.test(String(s || '').normalize('NFKC'));
-export const xpTaskOn = (p, key = dayKey()) => (p.tasks || []).some((t) => t.group !== 'admit' && xpWord(t.label) && t.state !== 'none'
-  && (t.dueDate ? t.dueDate === key : isOpen(t) || (!!t.doneAt && dayKey(new Date(t.doneAt)) === key)));
+const bloodWord = (s) => /採血|血液検査/.test(String(s || '').normalize('NFKC'));
+export const xpTaskOn = (p, key = dayKey()) => (p.tasks || []).some((t) => xpWord(t.label) && taskOnDay(p, t, key));
+export const bloodTaskOn = (p, key = dayKey()) => (p.tasks || []).some((t) => bloodWord(t.label) && taskOnDay(p, t, key));
+export const bloodAuto = (p, key = dayKey()) => (bloodTaskOn(p, key) ? 'task' : (p.bloodDays || []).includes(key) ? 'order' : 'unknown');
+// 記録（自分で選んだもの）と自動の値から、今日の採血を決める。オーダーのある日は「なし」「確認済」だけ記録を使う
+function bloodOf(stored, auto) {
+  if (auto !== 'unknown') return stored === 'none' || stored === 'done' ? stored : auto;
+  return stored === 'none' || stored === 'yes' || stored === 'done' ? stored : 'unknown';
+}
 export function dailyGet(p, key = dayKey()) {
-  const d = p.daily && p.daily[key];
-  if (d) return d.xp ? d : { ...d, xp: xpTaskOn(p, key) ? 'task' : 'unknown' };
-  const bloodToday = (p.bloodDays || []).includes(key) || p.tasks.some((t) => t.dueDate === ymd() && /採血/.test(t.label) && t.state !== 'none');
-  return { visit: 'todo', blood: bloodToday ? 'yes' : 'unknown', xp: xpTaskOn(p, key) ? 'task' : 'unknown' };
+  const d = (p.daily && p.daily[key]) || {};
+  return { ...d, visit: d.visit || 'todo', blood: bloodOf(d.blood, bloodAuto(p, key)), xp: d.xp || (xpTaskOn(p, key) ? 'task' : 'unknown') };
 }
 
 // ---- 採血の予定日・何日かまとめて作るタスク（0.8.0〜） ----
 export const isBloodName = (s) => ['血液検査', '採血'].includes(String(s || '').normalize('NFKC').replace(/\s/g, ''));
 export const bloodDaysFrom = (p, key = dayKey()) => (p.bloodDays || []).filter((d) => d >= key).sort();
 
-// 採血の予定日を決め直す（今日より前は30日分だけ残す）。今日を入れたら今日の採血を「あり（確認未）」に、外したら「未確認」に戻す
+// 採血の予定日を決め直す（今日より前は30日分だけ残す）。予定日の今日の採血は自動で「オーダー済」（0.23.0〜）
+// 今日を足したら「なし」の記録を消す。今日を外したら「あり（確認未）」「オーダー済」の記録を消す（未確認に戻る）
 export function setBloodDays(p, dates, key = dayKey()) {
   const was = (p.bloodDays || []).includes(key);
   const past = (p.bloodDays || []).filter((d) => d < key && d >= addDays(key, -30));
   const next = [...new Set(dates.filter((d) => d >= key))].sort();
   p.bloodDays = [...past, ...next];
   const rec = p.daily && p.daily[key];
-  if (next.includes(key)) {
-    if (!rec || rec.blood === 'unknown' || rec.blood === 'none') dailySet(p, 'blood', 'yes', key);
-  } else if (was && rec && rec.blood === 'yes') {
-    dailySet(p, 'blood', 'unknown', key);
-  }
+  if (!rec) return;
+  if (next.includes(key) && !was && rec.blood === 'none') delete rec.blood;
+  else if (!next.includes(key) && was && (rec.blood === 'yes' || rec.blood === 'order')) delete rec.blood;
 }
 
 // 入院の手続きの「翌日以降の採血オーダー」を済にする（採血の日を選んだとき）
@@ -606,10 +617,11 @@ export function planGroups(p, keep = () => true, key = dayKey()) {
 
 export function dailySet(p, field, value, key = dayKey()) {
   p.daily = p.daily || {};
-  const had = p.daily[key] && p.daily[key].xp;
+  const old = p.daily[key] || {};
   const rec = { ...dailyGet(p, key), [field]: value };
-  // 今日の Xp は、自分で選んだときだけ残す（選ぶ前は、Xp のタスクがあるかどうかで毎回決める）
-  if (field !== 'xp' && !had) delete rec.xp;
+  // 今日の Xp・今日の採血（0.23.0〜）は、自分で選んだときだけ残す（選ぶ前は、タスク・採血の予定日があるかどうかで毎回決める）
+  if (field !== 'xp' && !old.xp) delete rec.xp;
+  if (field !== 'blood') { if (old.blood) rec.blood = old.blood; else delete rec.blood; }
   p.daily[key] = rec;
   // 古い記録は 14 日分だけ残す
   const keys = Object.keys(p.daily).sort();
@@ -662,6 +674,18 @@ export const icWarnOn = (p, day = today()) => icOver(p, day) && !(icSnoozeUntil(
 export const icWarn = (p) => icWarnOn(p);
 export function snoozeIc(p, until) {
   p.icSnooze = { until, base: p.lastICDate || null };
+}
+// 家族IC のタスク（0.23.0〜 名前でも：「家族IC」「IC」「病状説明」「ムンテラ」。ICU などは入れない）
+export const isIcTask = (t) => !!t && (t.kind === 'ic' || /(^|家族|病状)IC(?![A-Za-z])|病状説明|ムンテラ/.test(String(t.label || '').normalize('NFKC')));
+// 明日以降の IC の予定（まだのもの）
+export const icPlans = (p, key = dayKey()) => (p.tasks || []).filter((t) => isIcTask(t) && isOpen(t) && t.dueDate && t.dueDate > key);
+// 家族IC をした日を入れる（0.23.0〜 前の日も。ユーザー：「IC日程を前にした時に事後で入力できるようにして欲しい」）
+// 前回の IC の日を date に。IC のタスクのうち今日までのもの（日付なしも）と、plans で渡した予定を済にする。済にしたタスクを返す
+export function recordIc(p, date, plans = [], key = dayKey()) {
+  p.lastICDate = date;
+  const hit = (p.tasks || []).filter((t) => isIcTask(t) && isOpen(t) && (!t.dueDate || t.dueDate <= key || plans.includes(t)));
+  for (const t of hit) setState(t, 'done');
+  return hit;
 }
 
 export const deviceDay = (d, day = today()) => diffDays(d.removedDate || day, d.insertedDate) + 1;
@@ -728,7 +752,7 @@ export function markAllDone(p, key = dayKey()) {
       const t = (p.tasks || []).find((x) => x.id === it.id);
       if (!t) continue;
       setState(t, 'done');
-      if (t.kind === 'ic') p.lastICDate = ymd();
+      if (isIcTask(t)) p.lastICDate = ymd();
       done++;
     } else if (it.type === 'daily' && it.f === 'visit') {
       dailySet(p, 'visit', 'done', key);
@@ -757,7 +781,7 @@ export function markEverythingDone(p, key = dayKey(), apply = true) {
   let left = 0;
   for (const it of remainingItems(p, key)) {
     const t = it.type === 'task' ? (p.tasks || []).find((x) => x.id === it.id) : null;
-    if (t && t.kind !== 'ic') {
+    if (t && !isIcTask(t)) {
       if (apply) setState(t, 'done');
       done++;
     } else if (it.type === 'daily') {
@@ -776,7 +800,7 @@ export function doneTodayItems(p, key = dayKey()) {
   let icTask = false;
   for (const t of p.tasks || []) {
     if ((t.state === 'done' || t.state === 'none') && isToday(t.doneAt)) {
-      if (t.kind === 'ic' && t.state === 'done') icTask = true;
+      if (isIcTask(t) && t.state === 'done') icTask = true;
       out.push({ type: 'task', id: t.id, label: t.label, state: stateInfo(t).text, tone: t.state === 'done' ? 'ok' : 'g', at: t.doneAt });
     }
   }
@@ -854,23 +878,25 @@ export const tomorrowCount = (patients, key = dayKey()) => patients.reduce((n, p
 
 // ---- 今日の進み具合（0.13.0〜・ホームの円形グラフと患者カードの色の帯） ----
 // done：今日済ませたもの（タスク・回診・採血の確認・培養の確認・家族IC）
-// over：期限切れ・警告（赤）、todo：まだ（青）、wait：結果待ち（オーダー済で今日までのもの・採血 あり（確認未））
+// over：期限切れ・警告（赤）、todo：まだ（青）、wait：結果待ち（オーダー済で今日までのもの・採血 あり（確認未）・採血 オーダー済）
 export function todayProgress(p, key = dayKey()) {
   const items = remainingItems(p, key);
   const isToday = (ms) => !!ms && dayKey(new Date(ms)) === key;
+  let orderBlood = 0;
   let done = (p.tasks || []).filter((t) => t.state === 'done' && isToday(t.doneAt)).length;
   if (p.location === 'inpatient') {
     const d = dailyGet(p, key);
     if (d.visit === 'done' && isMine(p)) done++;
     for (const f of CHECK_FIELDS) if (d[f] === 'done') done++;
+    if (d.blood === 'order') orderBlood = 1;
   }
   done += (p.cultures || []).filter((c) => !cultureOpen(c) && c.doneAt && c.doneAt >= key).length;
-  if (p.lastICDate && p.lastICDate >= key && !(p.tasks || []).some((t) => t.kind === 'ic' && t.state === 'done' && isToday(t.doneAt))) done++;
+  if (p.lastICDate && p.lastICDate >= key && !(p.tasks || []).some((t) => isIcTask(t) && t.state === 'done' && isToday(t.doneAt))) done++;
   const ordered = (p.tasks || []).filter((t) => (t.state === 'ordered' || t.state === 'resulted') && isDueNow(t)).length;
   const over = items.filter((it) => it.tone === 'r').length;
   const waitItems = items.filter((it) => it.tone === 'a').length;
   const todo = items.length - over - waitItems;
-  const wait = ordered + waitItems;
+  const wait = ordered + waitItems + orderBlood;
   return { done, over, todo, wait, left: items.length, total: done + over + todo + wait };
 }
 

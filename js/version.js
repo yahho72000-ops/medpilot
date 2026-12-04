@@ -6,10 +6,18 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.22.0';
+export const APP_VERSION = '0.23.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.23.0',
+    items: [
+      '前もってオーダーした採血の日は「今日の採血」を TODO に出しません（患者のページに「オーダー済」）',
+      '救急外来でオーダーした血液検査がある人も、入院した日は採血の確認を出しません',
+      '家族IC を「前の日にした」で入れられます（昨日・おととい・カレンダー）。IC の予定を前にしてもうしたときも',
+    ],
+  },
   {
     v: '0.22.0',
     items: [

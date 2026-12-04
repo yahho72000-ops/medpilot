@@ -436,7 +436,7 @@ function datesSheet(title, selected, { note = '', extra = [] } = {}) {
 async function applyTaskState(p, t, s) {
   const before = { state: t.state, doneAt: t.doneAt, ic: p.lastICDate };
   M.setState(t, s);
-  if (t.kind === 'ic' && s === 'done') p.lastICDate = ymd();
+  if (M.isIcTask(t) && s === 'done') p.lastICDate = ymd();
   // タイマー：オーダー済（依頼済）で予約、確認済・なし・未で取り消す
   let timerMin = 0;
   if (s === 'ordered' && t.steps === 3) {
@@ -554,6 +554,57 @@ async function snoozeIcFor(p) {
   ui.toast(`家族IC：${md(d)} まで延ばしました`, async () => { p.icSnooze = before; await savePatient(p); render(); });
 }
 
+// ---- 家族IC をした日（0.23.0〜 前の日も入れられる） ----
+// 今日・昨日・おととい、またはカレンダー（4週間前から今日まで）で1日を選ぶ。選んだ日（YYYY-MM-DD）か null
+async function icDaySheet(p, { withToday = true } = {}) {
+  const base = ymd();
+  const opts = withToday ? [{ v: base, label: `今日　${mdw(base)}`, tone: 'btn' }] : [];
+  [['昨日', 1], ['おととい', 2]].forEach(([w, n], i) => opts.push({ v: addDays(base, -n), label: `${w}　${mdw(addDays(base, -n))}`, tone: !withToday && i === 0 ? 'btn' : 'btn2' }));
+  opts.push({ v: '__cal', label: 'カレンダーで日を選ぶ', tone: 'btn3' });
+  const now = p.lastICDate ? `今の記録：前回 ${mdw(p.lastICDate)}` : '今の記録：まだ';
+  const v = await ui.choose('家族IC をした日', esc(now), opts);
+  if (!v) return null;
+  if (v !== '__cal') return v;
+  const d = await ui.custom(`<div class="sheet-title">家族IC をした日</div>
+    <div class="muted small">${esc(now)}</div>
+    ${calendarHtml([], { from: addDays(base, -27), days: 28, single: true })}
+    <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="datesOk">決める</button></div>`);
+  return d && d.length ? d[0] : null;
+}
+async function icPastFor(p) {
+  const d = await icDaySheet(p, { withToday: false });
+  if (d) await recordIcFor(p, d);
+}
+// 家族IC をした：前回の日を変えて、IC のタスク（今日まで・日付なし）を済に。plans：済にする明日以降の予定
+// plans を渡さないときは、明日以降の IC の予定があれば「済にするか」を聞く（日程を前にしてもうした、など）
+export async function recordIcFor(p, date, plans = null) {
+  let pl = plans || [];
+  if (!plans) {
+    const future = M.icPlans(p);
+    if (future.length) {
+      const what = future.map((t) => `${t.label} ${mdw(t.dueDate)}`).join('・');
+      const v = await ui.choose('予定の家族IC は？', `${esc(what)} の予定があります`, [
+        { v: 'done', label: '済にする（もうした）', tone: 'btn' },
+        { v: 'keep', label: '予定はそのまま残す', tone: 'btn2' },
+      ]);
+      if (!v) return;
+      if (v === 'done') pl = future;
+    }
+  }
+  const before = { ic: p.lastICDate || null, tasks: p.tasks.map((t) => [t, t.state, t.doneAt]) };
+  const hit = M.recordIc(p, date, pl);
+  for (const t of hit) if (t.timer) await N.clearTaskTimer(t);
+  await savePatient(p);
+  render();
+  ui.toast(`家族IC：${date === ymd() ? '今日' : mdw(date)}にしました${hit.length ? `（タスク ${hit.length}件を済に）` : ''}`, async () => {
+    p.lastICDate = before.ic;
+    for (const [t, s, at] of before.tasks) { t.state = s; t.doneAt = at; }
+    await savePatient(p);
+    render();
+  });
+  if (hit.length && M.progress(p)) await afterChange(p);
+}
+
 async function snoozeDeviceFor(p, d) {
   const until = await snoozeSheet(d.type, `選んだ日に、また「${d.type}」のアラームが出ます`);
   if (!until) return;
@@ -626,7 +677,7 @@ async function editBloodDays(p, admitTask = null) {
   const key = dayKey();
   const future = (p.bloodDays || []).some((d) => d > key);
   const extra = admitTask ? [['__done', '日を選ばずに済にする'], ['__more', 'ほかの操作（名前・削除など）']] : future ? [['__delete', '採血の予定（明日以降）を削除する', 'danger']] : [];
-  const v = await datesSheet(admitTask ? admitTask.label : '血液検査の日', M.bloodDaysFrom(p, key), { note: '選んだ日の「今日の採血」が「あり（確認未）」になります。', extra });
+  const v = await datesSheet(admitTask ? admitTask.label : '血液検査の日', M.bloodDaysFrom(p, key), { note: '選んだ日の「今日の採血」は「オーダー済」になり、TODO には出しません。', extra });
   if (v === null || v === undefined) return 'cancel';
   if (v === '__more') return 'more';
   if (v === '__delete') { await askDeletePlan(p, { blood: '1' }); return 'done'; }
@@ -715,9 +766,12 @@ const clock = (ms) => { const d = new Date(ms); return `${d.getHours()}:${String
 // 回診・今日の採血・今日の Xp の「元に戻す」。今日の Xp は、選ぶ前（自動で決まる状態）に戻すときは記録ごと消す
 const xpStored = (p) => !!(p.daily && p.daily[dayKey()] && p.daily[dayKey()].xp);
 function restoreDaily(p, f, cur, stored) {
+  const r = p.daily && p.daily[dayKey()];
   if (f === 'xp' && !stored) {
-    const r = p.daily && p.daily[dayKey()];
     if (r) delete r.xp;
+  } else if (f === 'blood' && ['unknown', 'order', 'task'].includes(cur)) {
+    // 採血（0.23.0〜）：自動で決まる値に戻すときは、記録を消す
+    if (r) delete r.blood;
   } else M.dailySet(p, f, cur);
 }
 
@@ -839,6 +893,8 @@ export const patientActions = {
     }
     const states = M.stateChoices(t).map(([k, l]) => ({ v: `s:${k}`, label: l, tone: k === t.state ? 'btn' : 'btn2' }));
     const more = [];
+    // 家族IC のタスク（0.23.0〜）：前の日にしたことを、あとから入れる
+    if (M.isIcTask(t) && M.isOpen(t)) more.push({ v: 'icPast', label: '済（前の日にした・日を選ぶ）', tone: 'btn2' });
     if (t.steps === 3 && t.state === 'ordered' && N.canNotify()) more.push({ v: 'timer', label: t.timer && t.timer.at > Date.now() ? `タイマーを変える（${clock(t.timer.at)} に通知）` : 'タイマーを付ける', tone: 'btn3' });
     if (t.state === 'todo' && t.group !== 'admit') more.push({ v: 'time', label: M.hasTime(t) ? `時刻を変える（${M.timeText(t.dueAt)}）` : '時刻を付ける（その時刻に通知）', tone: 'btn3' });
     if (p.location !== 'er' && M.isOpen(t) && M.isDueNow(t)) more.push({ v: 'snooze', label: '延ばす（別の日に回す）', tone: 'btn2' });
@@ -851,6 +907,11 @@ export const patientActions = {
       const s = v.slice(2);
       if (s === t.state) return;
       await applyTaskState(p, t, s);
+      return;
+    }
+    if (v === 'icPast') {
+      const d = await icDaySheet(p, { withToday: false });
+      if (d) await recordIcFor(p, d, [t]);
       return;
     }
     if (v === 'timer') {
@@ -1032,10 +1093,12 @@ export const patientActions = {
     const isVisit = ds.f === 'visit';
     const check = M.DAILY_CHECKS[ds.f];
     const name = isVisit ? '回診' : check.label;
+    const cur = d[ds.f];
+    // 採血（0.23.0〜）：前もってオーダーしてある日は「オーダー済・確認済・なし」だけ。ほかの日は「オーダー済」を出さない
+    const keys = ds.f !== 'blood' ? null : cur === 'order' ? ['order', 'done', 'none'] : ['unknown', 'none', 'yes', 'done'];
     const opts = isVisit
       ? [['todo', '未'], ['done', '済']]
-      : Object.entries(check.table).map(([k, b]) => [k, b.text]);
-    const cur = d[ds.f];
+      : (keys || Object.keys(check.table)).map((k) => [k, check.table[k].text]);
     const stored = xpStored(p);
     const v = await ui.choose(name, '', opts.map(([k, l]) => ({ v: k, label: l, tone: k === cur ? 'btn' : 'btn2' })));
     if (!v || v === cur) return;
@@ -1062,7 +1125,7 @@ export const patientActions = {
       const stored = xpStored(p);
       let next = null;
       if (k === 'visit') next = cur === 'done' ? 'todo' : 'done';
-      else if (cur === 'yes') next = 'done';
+      else if (cur === 'yes' || cur === 'order') next = 'done';
       else if (cur === 'done') next = 'yes';
       if (!next) return patientActions.tapDaily({ ...ds, f: k });
       M.dailySet(p, k, next);
@@ -1072,14 +1135,7 @@ export const patientActions = {
       ui.toast(text, async () => { restoreDaily(p, k, cur, stored); await savePatient(p); render(); });
       return;
     }
-    if (k === 'ic') {
-      const before = p.lastICDate;
-      p.lastICDate = ymd();
-      await savePatient(p);
-      render();
-      ui.toast('家族IC：今日にしました', async () => { p.lastICDate = before; await savePatient(p); render(); });
-      return;
-    }
+    if (k === 'ic') return recordIcFor(p, ymd());
     if (k === 'med') {
       const m = (p.meds || []).find((x) => x.id === ds.mid);
       if (m && K.medFinal(m) === 'final') {
@@ -1100,17 +1156,23 @@ export const patientActions = {
     const p = P(ds);
     const v = await ui.choose('家族IC', `前回から ${M.icDays(p)}日たっています`, [
       { v: 'today', label: '今日した', tone: 'btn' },
+      { v: 'past', label: '前の日にした（日を選ぶ）', tone: 'btn2' },
       { v: 'snooze', label: '延ばす（アラームを止める）', tone: 'btn2' },
       { v: 'open', label: '患者のページを開く', tone: 'btn2' },
     ]);
     if (v === 'open') return openPatient(p);
     if (v === 'snooze') return snoozeIcFor(p);
-    if (v !== 'today') return;
-    const before = p.lastICDate;
-    p.lastICDate = ymd();
-    await savePatient(p);
-    render();
-    ui.toast('家族IC：今日にしました', async () => { p.lastICDate = before; await savePatient(p); render(); });
+    if (v === 'past') return icPastFor(p);
+    if (v === 'today') await recordIcFor(p, ymd());
+  },
+  // 2枚目の家族IC の「前の日」（0.23.0〜）
+  async icPast(ds) {
+    const p = P(ds);
+    if (p) await icPastFor(p);
+  },
+  async icToday(ds) {
+    const p = P(ds);
+    if (p) await recordIcFor(p, ymd());
   },
   async todoDevice(ds) {
     const p = P(ds);
@@ -1305,8 +1367,16 @@ export const patientActions = {
     if (!tasks.length) return;
     const first = tasks[0];
     const cur = [...new Set(tasks.map((t) => t.dueDate))].sort();
-    const v = await datesSheet(first.label, cur, { note: first.steps === 3 ? '足した日は「オーダー済（結果待ち）」から始まります。' : '', extra: [['__rename', '名前を変える'], ['__delete', 'この予定を削除する', 'danger']] });
+    // 家族IC の予定（0.23.0〜）：日程を前にしてもうしたときは「もうした」で、した日を入れる
+    const ic = M.isIcTask(first);
+    const extra = [...(ic ? [['__icDone', 'もうした（した日を選ぶ）', 'btn2']] : []), ['__rename', '名前を変える'], ['__delete', 'この予定を削除する', 'danger']];
+    const v = await datesSheet(first.label, cur, { note: first.steps === 3 ? '足した日は「オーダー済（結果待ち）」から始まります。' : '', extra });
     if (v === null || v === undefined) return;
+    if (v === '__icDone') {
+      const d = await icDaySheet(p);
+      if (d) await recordIcFor(p, d, tasks);
+      return;
+    }
     if (v === '__delete') { await askDeletePlan(p, ds); return; }
     if (v === '__rename') {
       const name = await ui.promptText({ title: '名前を変える', value: first.label, note: TASK_NAME_NOTE });

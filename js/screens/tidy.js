@@ -76,7 +76,7 @@ export async function applyTidy(p, it, v) {
     if (v === 'done' || v === 'ordered') {
       M.setState(t, v);
       if (v === 'done') {
-        if (t.kind === 'ic') p.lastICDate = ymd();
+        if (M.isIcTask(t)) p.lastICDate = ymd();
         await N.clearTaskTimer(t);
       }
       return 'done';

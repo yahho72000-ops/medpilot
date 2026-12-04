@@ -121,7 +121,7 @@ async function run() {
   eq('採血あり（確認未）は残る', M.openCount(ip), 3);
   ip.tasks.push(M.newTask({ label: '採血', group: 'inpatient', dueDate: ymd() }));
   const ip2 = { ...ip, daily: {} };
-  eq('今日の採血予定があれば「あり（確認未）」', M.dailyGet(ip2).blood, 'yes');
+  eq('今日の採血のタスクがあれば、確認の行は出さない（0.23.0〜）', M.dailyGet(ip2).blood, 'task');
 
   // タップで出す選択肢
   eq('3段階の選択肢', M.stateChoices(M.newTask({ label: 'x', steps: 3 })).map((x) => x[0]), ['todo', 'ordered', 'done', 'none']);
@@ -491,8 +491,8 @@ async function run() {
   eq('予定がなければ今日の採血は未確認', M.dailyGet(bp).blood, 'unknown');
   M.setBloodDays(bp, [addDays(bk, 2), bk, addDays(bk, -1), addDays(bk, 2)], bk);
   eq('採血の日（過去は入れない・重なりなし）', bp.bloodDays, [bk, addDays(bk, 2)]);
-  eq('今日を選ぶと今日の採血は「あり（確認未）」', M.dailyGet(bp).blood, 'yes');
-  eq('予定の日は最初から「あり（確認未）」', M.dailyGet(bp, addDays(bk, 2)).blood, 'yes');
+  eq('今日を選ぶと今日の採血は「オーダー済」（0.23.0〜）', M.dailyGet(bp).blood, 'order');
+  eq('予定の日は最初から「オーダー済」', M.dailyGet(bp, addDays(bk, 2)).blood, 'order');
   eq('予定でない日は未確認のまま', M.dailyGet(bp, addDays(bk, 1)).blood, 'unknown');
   M.setBloodDays(bp, [addDays(bk, 2)], bk);
   eq('今日を外すと未確認に戻す', M.dailyGet(bp).blood, 'unknown');
@@ -1034,6 +1034,61 @@ async function run() {
     eq('開いたまま：なし（until 0）なら今までどおり5分', [at(T + 4 * 60000, T, 0), at(T + 6 * 60000, T, 0)], [false, true]);
     ok('開いたまま：ロック中は何もしない', lockDue({ now: T + 2 * H, unlocked: false, lastActive: T, until: 0, lockMs: L }) === false);
   }
+
+  // ---- 0.23.0：前もってオーダーした採血は確認を出さない・家族IC を前の日で入れる ----
+  withNoon(() => {
+    const K0 = dayKey();
+    const mk = (code) => M.newPatient({ code, location: 'inpatient', ward: '4E', admitDate: addDays(ymd(), -3) }, M.DEFAULT_TEMPLATES);
+    const b1 = mk('B1');
+    M.setBloodDays(b1, [K0, addDays(K0, 2)], K0);
+    eq('採血：予定日（前もってオーダー）は「オーダー済」で、TODO に出さない', [M.dailyGet(b1, K0).blood, M.remainingItems(b1, K0).some((it) => it.f === 'blood')], ['order', false]);
+    eq('採血：オーダー済は結果待ちに数える', M.todayProgress(b1, K0).wait, 1);
+    M.dailySet(b1, 'visit', 'done', K0);
+    ok('採血：ほかを押しても、自動の値は記録に残さない', !('blood' in b1.daily[K0]) && M.dailyGet(b1, K0).blood === 'order');
+    M.dailySet(b1, 'blood', 'done', K0);
+    eq('採血：オーダー済 → 確認済にできる（済んだものに出る）', [M.dailyGet(b1, K0).blood, M.doneTodayItems(b1, K0).some((it) => it.f === 'blood')], ['done', true]);
+    const b2 = mk('B2');
+    b2.bloodDays = [K0];
+    b2.daily = { [K0]: { visit: 'todo', blood: 'yes' } };
+    eq('採血：前の版の記録（あり（確認未））も、予定日ならオーダー済', M.dailyGet(b2, K0).blood, 'order');
+    M.setBloodDays(b2, [], K0);
+    eq('採血：今日を外すと未確認に戻る', M.dailyGet(b2, K0).blood, 'unknown');
+    const b3 = mk('B3');
+    M.dailySet(b3, 'blood', 'yes', K0);
+    eq('採血：予定のない日に自分で選んだ「あり（確認未）」は TODO に残る', [M.dailyGet(b3, K0).blood, M.remainingItems(b3, K0).some((it) => it.f === 'blood')], ['yes', true]);
+    // 救急外来でオーダーした血液検査（日付なし・朝6時より前）：入院した日は確認を出さない。次の日は出す
+    const e1 = M.newPatient({ code: 'E1', location: 'er' }, M.DEFAULT_TEMPLATES);
+    const lab = e1.tasks.find((t) => t.label === '血液検査');
+    M.setState(lab, 'ordered');
+    lab.createdAt = Date.now() - 8 * 3600000;
+    M.admitNow(e1, { admit: [] }, { ward: '5E', room: '501' });
+    eq('採血：救急外来でオーダーした血液検査があれば、入院した日は確認を出さない', [M.dailyGet(e1, K0).blood, M.remainingItems(e1, K0).some((it) => it.f === 'blood')], ['task', false]);
+    eq('採血：次の日は確認を出す（結果待ちのままでも）', M.dailyGet(e1, addDays(K0, 1)).blood, 'unknown');
+    M.setState(lab, 'none');
+    eq('採血：救急外来で「なし」にしたものは数えない', M.dailyGet(e1, K0).blood, 'unknown');
+    const x1 = mk('X1');
+    const xt = M.newTask({ label: 'Xp', steps: 3, group: 'inpatient' });
+    M.setState(xt, 'ordered');
+    xt.createdAt = Date.now() - 2 * 86400000;
+    x1.tasks.push(xt);
+    eq('Xp：前の日の結果待ち（日付なし）が残っているだけなら、今日は確認を出す', M.dailyGet(x1, K0).xp, 'unknown');
+
+    const i1 = mk('I1');
+    i1.lastICDate = addDays(ymd(), -9);
+    const icT = M.newTask({ label: '家族IC', group: 'inpatient' });
+    const icPlan = M.newTask({ label: '家族IC', group: 'inpatient', dueDate: addDays(ymd(), 5) });
+    const icu = M.newTask({ label: 'ICU転棟の相談', group: 'inpatient' });
+    i1.tasks.push(icT, icPlan, icu);
+    eq('家族IC のタスク：名前でも（ICU・ICD は入れない）', [M.isIcTask(icT), M.isIcTask({ label: '病状説明' }), M.isIcTask({ label: 'IC' }), M.isIcTask({ label: 'ＩＣ（妻）' }), M.isIcTask(icu), M.isIcTask({ label: 'ICD確認' })], [true, true, true, true, false, false]);
+    eq('家族IC：明日以降の予定', M.icPlans(i1, K0).map((t) => t.dueDate), [addDays(ymd(), 5)]);
+    eq('全部済：名前が家族IC のタスクも残す（記録が変わるので）', M.markEverythingDone(i1, K0, false), { done: 4, left: 2 });
+    const y = addDays(ymd(), -1);
+    const hit = M.recordIc(i1, y, [], K0);
+    eq('家族IC を前の日（昨日）で入れる：前回の日・今日の IC のタスクは済・予定とほかはそのまま', [i1.lastICDate, M.icDays(i1), icT.state, icPlan.state, icu.state, hit.length], [y, 1, 'done', 'todo', 'todo', 1]);
+    ok('家族IC：前の日で入れたら 7日超の警告は消える', !M.icWarn(i1));
+    M.recordIc(i1, addDays(ymd(), -2), [icPlan], K0);
+    eq('家族IC：日程を前にしてもうした予定も済にできる', [icPlan.state, i1.lastICDate], ['done', addDays(ymd(), -2)]);
+  });
   eq('追加ボタン：名前がなければ「追加する」・今日・日付・時刻', [
     addLabel({ name: '' }),
     addLabel({ name: '血糖', today: true }),

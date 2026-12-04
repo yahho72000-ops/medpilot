@@ -261,7 +261,7 @@ function dailyRows(p) {
     const v = d[f];
     if (!c.table[v]) continue;
     const fin = v === 'done' || v === 'none';
-    const look = v === 'done' ? 'on' : v === 'yes' ? 'mid' : v === 'none' ? 'none' : '';
+    const look = v === 'done' ? 'on' : v === 'yes' || v === 'order' ? 'mid' : v === 'none' ? 'none' : '';
     rows.push([fin, `<div class="trow${fin ? ' fin' : ''}" data-act="tapDaily" data-f="${f}" data-pid="${p.id}">${checkBtn(p, f, '', look)}<div class="tlabel">${c.label}</div><div class="tstate">${chip(c.table[v].text, c.table[v].tone)}</div></div>`]);
   }
   return { open: rows.filter(([fin]) => !fin).map(([, h]) => h), fin: rows.filter(([fin]) => fin).map(([, h]) => h), count: rows.length };
@@ -346,7 +346,7 @@ export const inPatientScreen = {
       <div class="card kvlist">${wardBlock(p)}</div>
       ${sec('家族IC・退院・転院')}
       <div class="card kvlist">
-        <div class="kv"><span>家族IC</span><span>${M.icWarn(p) ? chip(icText, 'r', 'bold') : `<span class="muted">${esc(icText)}${M.icOver(p) && M.icSnoozeUntil(p) ? `（${md(M.icSnoozeUntil(p))}まで延長）` : ''}</span>`}${M.icOver(p) ? `<button class="mini" data-act="icSnooze" data-pid="${p.id}">延ばす</button>` : ''}<button class="mini" data-act="icToday" data-pid="${p.id}">今日した</button></span></div>
+        <div class="kv kv-ic"><span>家族IC</span><span>${M.icWarn(p) ? chip(icText, 'r', 'bold') : `<span class="muted">${esc(icText)}${M.icOver(p) && M.icSnoozeUntil(p) ? `（${md(M.icSnoozeUntil(p))}まで延長）` : ''}</span>`}<span class="ic-btns">${M.icOver(p) ? `<button class="mini" data-act="icSnooze" data-pid="${p.id}">延ばす</button>` : ''}<button class="mini" data-act="icPast" data-pid="${p.id}">前の日にした</button><button class="mini" data-act="icToday" data-pid="${p.id}">今日した</button></span></span></div>
         <div class="kv" data-act="setOutlook" data-pid="${p.id}"><span>退院見込み</span><span class="muted">${esc(M.OUTLOOKS[p.outlook] || '未設定')} ›</span></div>
         <div class="kv" data-act="setTransfer" data-pid="${p.id}"><span>転院調整</span><span class="muted">${p.transferStart ? `開始 ${mdw(p.transferStart)}` : 'まだ'} ›</span></div>
       </div>
@@ -358,14 +358,7 @@ export const inPatientScreen = {
     setPage(ds) { setPage(Number(ds.v)); },
     swipeNext() { return setPage(2); },
     swipePrev() { return setPage(1); },
-    async icToday(ds) {
-      const p = findPatient(ds.pid);
-      const before = p.lastICDate;
-      p.lastICDate = ymd();
-      await savePatient(p);
-      render();
-      ui.toast('家族IC：今日にしました', async () => { p.lastICDate = before; await savePatient(p); render(); });
-    },
+    // 家族IC の「今日した」「前の日」は actions.js（0.23.0〜 IC のタスクも済に）
     async setOutlook(ds) {
       const p = findPatient(ds.pid);
       const v = await ui.choose('退院見込み', '', [...Object.entries(M.OUTLOOKS).map(([k, l]) => ({ v: k, label: l, tone: k === p.outlook ? 'btn' : 'btn2' })), { v: '__clear', label: '未設定に戻す', tone: 'btn3' }]);
