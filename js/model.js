@@ -675,6 +675,7 @@ export function openCount(p) {
     const d = dailyGet(p);
     if (d.visit === 'todo' && isMine(p)) n++;
     for (const f of CHECK_FIELDS) if (bloodOpen(d[f])) n++;
+    if (isMine(p)) n += entryChecks(p).filter((e) => e.open).length;
   }
   return n;
 }
@@ -732,6 +733,66 @@ export const SNOOZE_DAYS = [1, 3, 7];
 // ---- 残っている TODO（0.9.0〜・一覧の「残りTODO」とメニューの数） ----
 // 今やることだけ：未のタスク（期限切れも）・回診 未・今日の採血（未確認・あり確認未）・培養の確認・抗菌薬の最終日・
 // 家族IC 7日超・デバイス 14日超。結果待ち（オーダー済）と明日以降の予定は入れない
+// ---- 入力の確認（0.26.0〜・入院患者）：退院・転院／検査値を入れる／薬・栄養 ----
+// ユーザー：「退院、転院もtodoリストにあげたい（1度済みにしたらもう未にならないように、転帰が常に記載されてる状態）」
+// 「検査値が手間・クスリ栄養を入れるのが手間・todoで上がるようにしといてもらったら毎日入力できるかも」。答えは全部おすすめ：
+// 退院・転院は担当の人だけ TODO に出す（見込みか転院調整を入れたら済。未定も済）。検査値は採血の日だけ（読み込んだら済）。
+// 薬・栄養は毎日1行「変わりない？」（変わりなし／直した）。終わり方を選んだ人には出さない
+export const ENTRY_FIELDS = ['discharge', 'lab', 'medfeed'];
+export const dischargeSet = (p) => !!(p.outlook || p.transferStart);
+export function dischargeText(p) {
+  const parts = [];
+  if (p.transferStart) parts.push(`転院調整中（${md(p.transferStart)}〜）`);
+  if (p.outlook) parts.push(p.outlook === 'unknown' ? '退院 未定' : `${OUTLOOKS[p.outlook]} 退院の見込み`);
+  return parts.join('・') || '未入力';
+}
+// 採血の日：今日の採血が あり・確認済・オーダー済、または採血のタスクがある日
+export const isBloodDay = (p, key = dayKey()) => ['yes', 'done', 'order', 'task'].includes(dailyGet(p, key).blood);
+// その日に検査値を入れた（検査の日付がその日か、その日に読み込んだ）
+export const labEnteredOn = (p, key = dayKey()) => (p.labs || []).some((l) => l.date === key || (l.importedAt && dayKey(new Date(l.importedAt)) === key));
+// 今の状態を並べる：{ f, label, sub, open, state, tone }。担当外の人は退院・転院だけ（患者ページに出す。TODO には出さない）
+export function entryChecks(p, key = dayKey()) {
+  if (p.location !== 'inpatient' || p.ending) return [];
+  const out = [];
+  const L = { discharge: '退院・転院', lab: '検査値を入れる', medfeed: '薬・栄養' };
+  out.push(dischargeSet(p)
+    ? { f: 'discharge', label: L.discharge, open: false, state: dischargeText(p), tone: 'ok' }
+    : { f: 'discharge', label: L.discharge, open: true, state: '未入力', tone: 'b' });
+  if (!isMine(p)) return out;
+  const d = dailyGet(p, key);
+  if (isBloodDay(p, key)) {
+    if (labEnteredOn(p, key)) out.push({ f: 'lab', label: L.lab, open: false, state: '読み込み済', tone: 'ok' });
+    else if (d.lab === 'skip') out.push({ f: 'lab', label: L.lab, open: false, state: '今日は入れない', tone: 'g' });
+    else out.push({ f: 'lab', label: L.lab, sub: '採血の日', open: true, state: '未', tone: 'b' });
+  }
+  if (d.medfeed === 'same' || d.medfeed === 'changed') out.push({ f: 'medfeed', label: L.medfeed, open: false, state: d.medfeed === 'same' ? '変わりなし' : '直した', tone: 'ok' });
+  else out.push({ f: 'medfeed', label: L.medfeed, sub: '変わりない？', open: true, state: '未', tone: 'b' });
+  return out;
+}
+// 毎日の記録（lab・medfeed）を変える。null で消す（未に戻す）
+export function entrySet(p, f, value, key = dayKey()) {
+  p.daily = p.daily || {};
+  const rec = { ...(p.daily[key] || {}) };
+  if (value == null) delete rec[f];
+  else rec[f] = value;
+  p.daily[key] = rec;
+}
+// 退院見込み・転院調整を入れる。一度入れたら「未入力」には戻さない（転院調整をやめたら、見込みがなければ「未定」にする）
+export function setOutlook(p, v) {
+  if (!OUTLOOKS[v]) return;
+  if (!dischargeSet(p) || p.outlook !== v) p.dischargeAt = Date.now();
+  p.outlook = v;
+}
+export function setTransfer(p, date) {
+  if (date) {
+    if (!dischargeSet(p) || p.transferStart !== date) p.dischargeAt = Date.now();
+    p.transferStart = date;
+    return;
+  }
+  p.transferStart = null;
+  if (!p.outlook) p.outlook = 'unknown';
+}
+
 export function remainingItems(p, key = dayKey()) {
   const out = [];
   if (p.location === 'inpatient') {
@@ -759,6 +820,8 @@ export function remainingItems(p, key = dayKey()) {
   for (const m of c.meds) out.push({ type: 'med', id: m.id, label: medFinalLabel(m), state: '確認', tone: medFinal(m) === 'over' ? 'r' : 'b' });
   if (icWarn(p)) out.push({ type: 'ic', label: '家族IC', state: `${icDays(p)}日前`, tone: 'r' });
   if (p.location === 'inpatient') for (const dv of activeDevices(p).filter(deviceWarn)) out.push({ type: 'device', id: dv.id, label: dv.type, state: `留置${deviceDay(dv)}日目`, tone: 'r' });
+  // 0.26.0〜 入力の確認（担当の人だけ）
+  if (isMine(p)) for (const e of entryChecks(p, key)) if (e.open) out.push({ type: 'entry', f: e.f, label: e.label, sub: e.sub || '', state: e.state, tone: e.tone });
   return out;
 }
 export const remainingCount = (patients) => patients.reduce((n, p) => n + remainingItems(p).length, 0);
@@ -771,6 +834,7 @@ export const redFirst = (items) => items.map((it, i) => [it, i]).sort((a, b) => 
 // タスク → 済（3段階は確認済）、回診 → 済、採血 あり（確認未）→ 確認済、家族IC → 今日した、抗菌薬の最終日 → 今日で終了
 // 残すもの：採血 未確認・培養・デバイス・予定日数を過ぎた抗菌薬（1つに決められないので、選んでもらう）
 export const canMarkDone = (p, it, key = dayKey()) => it.type === 'task' || it.type === 'ic'
+  || (it.type === 'entry' && it.f === 'medfeed')
   || (it.type === 'daily' && (it.f === 'visit' || dailyGet(p, key)[it.f] === 'yes'))
   || (it.type === 'med' && (p.meds || []).some((m) => m.id === it.id && medFinal(m) === 'final'));
 export function markAllDone(p, key = dayKey()) {
@@ -792,6 +856,9 @@ export function markAllDone(p, key = dayKey()) {
       done++;
     } else if (it.type === 'ic') {
       p.lastICDate = ymd();
+      done++;
+    } else if (it.type === 'entry') {
+      entrySet(p, it.f, 'same', key);
       done++;
     } else if (it.type === 'med') {
       endMed((p.meds || []).find((x) => x.id === it.id), ymd());
@@ -817,6 +884,10 @@ export function markEverythingDone(p, key = dayKey(), apply = true) {
     } else if (it.type === 'daily') {
       if (apply) dailySet(p, it.f, 'done', key);
       done++;
+    } else if (it.type === 'entry' && it.f === 'medfeed') {
+      // 0.26.0〜 薬・栄養は「変わりなし」に。退院・転院と検査値は残す（記録が変わるので）
+      if (apply) entrySet(p, 'medfeed', 'same', key);
+      done++;
     } else left++;
   }
   return { done, left };
@@ -840,6 +911,11 @@ export function doneTodayItems(p, key = dayKey()) {
     for (const f of CHECK_FIELDS) {
       const c = DAILY_CHECKS[f];
       if (d[f] === 'done' || d[f] === 'none') out.push({ type: 'daily', f, label: c.label, state: c.table[d[f]].text, tone: d[f] === 'done' ? 'ok' : 'g' });
+    }
+    // 0.26.0〜 入力の確認：今日入れたもの（退院・転院は今日決めたときだけ）
+    for (const e of entryChecks(p, key)) {
+      if (e.open || (e.f === 'discharge' && !isToday(p.dischargeAt))) continue;
+      out.push({ type: 'entry', f: e.f, label: e.label, state: e.state, tone: e.tone });
     }
   }
   if (!icTask && p.lastICDate && p.lastICDate >= key) out.push({ type: 'ic', label: '家族IC', state: '今日した', tone: 'ok' });
@@ -919,6 +995,8 @@ export function todayProgress(p, key = dayKey()) {
     if (d.visit === 'done' && isMine(p)) done++;
     for (const f of CHECK_FIELDS) if (d[f] === 'done') done++;
     if (d.blood === 'order') orderBlood = 1;
+    // 0.26.0〜 入力の確認（担当）：検査値を読み込んだ・薬・栄養を見た・今日退院・転院を決めた
+    if (isMine(p)) done += entryChecks(p, key).filter((e) => !e.open && e.tone === 'ok' && (e.f !== 'discharge' || isToday(p.dischargeAt))).length;
   }
   done += (p.cultures || []).filter((c) => !cultureOpen(c) && c.doneAt && c.doneAt >= key).length;
   if (p.lastICDate && p.lastICDate >= key && !(p.tasks || []).some((t) => isIcTask(t) && t.state === 'done' && isToday(t.doneAt))) done++;

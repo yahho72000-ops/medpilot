@@ -29,6 +29,7 @@ const ACT = {
   med: (it) => `data-act="tapMed" data-mid="${it.id}"`,
   ic: () => 'data-act="todoIc"',
   device: (it) => `data-act="todoDevice" data-did="${it.id}"`,
+  entry: (it) => `data-act="tapEntry" data-f="${it.f}"`,
 };
 
 function itemCheck(p, it) {
@@ -37,6 +38,7 @@ function itemCheck(p, it) {
   if (it.type === 'culture') return checkBtn(p, 'culture', `data-cid="${it.id}"`);
   if (it.type === 'med') return checkBtn(p, 'med', `data-mid="${it.id}"`);
   if (it.type === 'device') return checkBtn(p, 'device', `data-did="${it.id}"`);
+  if (it.type === 'entry') return checkBtn(p, it.f);
   return checkBtn(p, it.type);
 }
 
@@ -58,12 +60,13 @@ const DONE_ACT = {
   med: (p, it) => `data-act="tapMed" data-pid="${p.id}" data-mid="${it.id}"`,
   ic: (p) => `data-act="openPatient" data-id="${p.id}"`,
   device: (p) => `data-act="openPatient" data-id="${p.id}"`,
+  entry: (p, it) => `data-act="tapEntry" data-pid="${p.id}" data-f="${it.f}"`,
 };
 function doneRow(p, it) {
   const look = it.tone === 'ok' ? 'on' : 'none';
   // 丸で戻せるのはタスク・回診・採血。ほかは行を押して選ぶ（印だけ）
   const ck = it.type === 'task' ? checkBtn(p, 'task', `data-tid="${it.id}"`, look)
-    : it.type === 'daily' ? checkBtn(p, it.f, '', look)
+    : it.type === 'daily' || (it.type === 'entry' && it.f === 'medfeed') ? checkBtn(p, it.f, '', look)
       : `<span class="tck ${look} static" aria-hidden="true">✓</span>`;
   return `<div class="trow done-row" ${DONE_ACT[it.type](p, it)}>${ck}<div class="tlabel">${esc(it.label)}</div><div class="tstate">${chip(it.state, it.tone)}</div></div>`;
 }

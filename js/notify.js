@@ -205,7 +205,8 @@ export function buildRest(patients, day, time = '15:00') {
   const sort = (state.meta.settings && state.meta.settings.inpatientSort) || 'days';
   const inp = M.sortInpatients(patients.filter((p) => p.location === 'inpatient'), sort);
   const lineOf = (p, labels) => `・${p.code}：${labels.join('・')}`;
-  const rest = (list) => list.map((p) => [p, M.remainingItems(p, day).map(restLabel)]).filter(([, l]) => l.length);
+  // 0.26.0〜 入力の確認（退院・転院・検査値・薬・栄養）は毎日全員に出るので、通知には入れない
+  const rest = (list) => list.map((p) => [p, M.remainingItems(p, day).filter((it) => it.type !== 'entry').map(restLabel)]).filter(([, l]) => l.length);
   const mine = rest(inp.filter(M.isMine));
   const other = rest(inp.filter((p) => !M.isMine(p)));
   const wait = inp.map((p) => [p, waitingTasks(p, day).map((t) => t.label)]).filter(([, l]) => l.length);

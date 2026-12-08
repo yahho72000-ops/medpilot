@@ -846,6 +846,40 @@ function restoreDaily(p, f, cur, stored) {
   } else M.dailySet(p, f, cur);
 }
 
+// ---- 退院・転院（0.26.0〜 TODO の行から）：見込み4つと転院調整を1つの小窓で。一度入れたら「未入力」には戻さない ----
+async function pickDischarge(p) {
+  const was = { outlook: p.outlook || null, transferStart: p.transferStart || null, dischargeAt: p.dischargeAt || null };
+  const opts = Object.entries(M.OUTLOOKS).map(([k, l]) => ({ v: `o:${k}`, label: k === 'unknown' ? '退院 未定' : `退院の見込み ${l}`, tone: k === p.outlook ? 'btn' : 'btn2' }));
+  if (p.transferStart) opts.push({ v: 't:date', label: '転院調整の開始日を変える', tone: 'btn2' }, { v: 't:clear', label: '転院調整をやめた', tone: 'btn3' });
+  else opts.push({ v: 't:today', label: '転院調整を今日始めた', tone: 'btn2' }, { v: 't:date', label: '転院調整を始めた日を選ぶ', tone: 'btn2' });
+  const v = await ui.choose('退院・転院', M.dischargeSet(p) ? `今：${M.dischargeText(p)}` : 'まだ入っていません', opts);
+  if (!v) return;
+  if (v.startsWith('o:')) M.setOutlook(p, v.slice(2));
+  else if (v === 't:today') M.setTransfer(p, ymd());
+  else if (v === 't:clear') M.setTransfer(p, null);
+  else if (v === 't:date') {
+    const d = await ui.custom(`<div class="sheet-title">転院調整を始めた日</div><input id="sheet-date" type="date" value="${p.transferStart || ymd()}"><div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="dateOk">決定</button></div>`);
+    if (!d) return;
+    M.setTransfer(p, d);
+  }
+  await savePatient(p);
+  render();
+  ui.toast(`退院・転院：${M.dischargeText(p)}`, async () => { Object.assign(p, was); await savePatient(p); render(); });
+}
+
+// 患者の「詳細」（2枚目）の 薬・栄養 の欄を開く（0.26.0〜 薬・栄養の「変わった」から）
+function openDetail(p, secName) {
+  const cur = current();
+  if (cur && cur.name === 'inPatient' && cur.params.id === p.id) {
+    cur.params.page = 2;
+    render();
+  } else go('inPatient', { id: p.id, page: 2 });
+  requestAnimationFrame(() => {
+    const s = $$('.sec').find((x) => x.textContent.trim().startsWith(secName));
+    if (s) s.scrollIntoView({ block: 'start' });
+  });
+}
+
 // タイマーの時間を選び直す
 async function changeTimer(p, t) {
   if (!N.canNotify()) {
@@ -1059,7 +1093,7 @@ export const patientActions = {
     const [name, list] = sets[ds.g] || ['全員', state.patients.filter((p) => p.location === 'er' || p.location === 'inpatient')];
     const n = list.reduce((s, p) => s + M.markEverythingDone(p, key, false).done, 0);
     if (!n) return ui.toast('済にできるものはありません');
-    const v = await ui.choose(`${name}の TODO を全部済にしますか？`, '今日の TODO に出ているもの（タスク・回診・今日の採血・今日の Xp）を済にします。<br>明日以降の予定はそのまま。家族IC・抗菌薬・培養・デバイスは残します（記録が変わるので）。<br>あとで「元に戻す」で戻せます。', [{ v: 'ok', label: `済にする（${n}件）`, tone: 'btn' }]);
+    const v = await ui.choose(`${name}の TODO を全部済にしますか？`, '今日の TODO に出ているもの（タスク・回診・今日の採血・今日の Xp）を済に、薬・栄養は「変わりなし」にします。<br>明日以降の予定はそのまま。家族IC・抗菌薬・培養・デバイス・退院・転院・検査値は残します（記録が変わるので）。<br>あとで「元に戻す」で戻せます。', [{ v: 'ok', label: `済にする（${n}件）`, tone: 'btn' }]);
     if (!v) return;
     const left = list.reduce((s, p) => s + M.markEverythingDone(p, key, false).left, 0);
     const ps = list.filter((p) => M.markEverythingDone(p, key, false).done > 0);
@@ -1072,7 +1106,7 @@ export const patientActions = {
       await savePatient(p);
     }
     render();
-    ui.toast(`${name}：${done}件を済にしました${left ? `（家族ICなど ${left}件は残しました）` : ''}`, async () => {
+    ui.toast(`${name}：${done}件を済にしました${left ? `（家族IC・退院・転院・検査値など ${left}件は残しました）` : ''}`, async () => {
       for (const [p, s] of snaps) { p.tasks = s.tasks; p.daily = s.daily; await savePatient(p); }
       render();
     });
@@ -1179,6 +1213,50 @@ export const patientActions = {
     ui.toast(`${name}：${opts.find(([k]) => k === v)[1]}`, async () => { restoreDaily(p, ds.f, cur, stored); await savePatient(p); render(); });
   },
 
+  // ---- 入力の確認（0.26.0〜）：退院・転院／検査値を入れる／薬・栄養（患者ページと TODO の画面から） ----
+  async tapEntry(ds) {
+    const p = P(ds);
+    if (!p) return;
+    if (ds.f === 'discharge') return pickDischarge(p);
+    const key = dayKey();
+    const d = M.dailyGet(p, key);
+    if (ds.f === 'lab') {
+      const entered = M.labEnteredOn(p, key);
+      const opts = [{ v: 'import', label: '検査値を読み込む', tone: 'btn' }];
+      if (!entered) opts.push(d.lab === 'skip' ? { v: 'back', label: '「未」に戻す', tone: 'btn3' } : { v: 'skip', label: '今日は入れない', tone: 'btn2' });
+      const v = await ui.choose('検査値を入れる', entered ? '今日の検査値は読み込み済です' : '今日は採血の日です', opts);
+      if (v === 'import') return go('labImport', { id: p.id });
+      if (v === 'skip' || v === 'back') {
+        M.entrySet(p, 'lab', v === 'skip' ? 'skip' : null, key);
+        await savePatient(p);
+        render();
+        ui.toast(v === 'skip' ? '検査値：今日は入れない' : '検査値：未', async () => { M.entrySet(p, 'lab', d.lab || null, key); await savePatient(p); render(); });
+      }
+      return;
+    }
+    if (ds.f === 'medfeed') {
+      const cur = d.medfeed || null;
+      const opts = [
+        { v: 'same', label: '変わりなし', tone: cur === 'same' ? 'btn' : 'btn2' },
+        { v: 'med', label: '変わった：薬を直す', tone: 'btn2' },
+        { v: 'feed', label: '変わった：栄養を直す', tone: 'btn2' },
+      ];
+      if (cur) opts.push({ v: 'back', label: '「未」に戻す', tone: 'btn3' });
+      const v = await ui.choose('薬・栄養', '今日、変わったところはありますか？', opts);
+      if (!v) return;
+      if (v === 'med' || v === 'feed') {
+        M.entrySet(p, 'medfeed', 'changed', key);
+        await savePatient(p);
+        return openDetail(p, v === 'med' ? '薬' : '栄養');
+      }
+      if (v === 'same' && cur === 'same') return;
+      M.entrySet(p, 'medfeed', v === 'same' ? 'same' : null, key);
+      await savePatient(p);
+      render();
+      ui.toast(v === 'same' ? '薬・栄養：変わりなし' : '薬・栄養：未', async () => { M.entrySet(p, 'medfeed', cur, key); await savePatient(p); render(); });
+    }
+  },
+
   // ---- 丸いチェック（0.10.2〜）：1タップで済・次の段階へ（元に戻すあり） ----
   // 1つに決められないもの（採血 未確認・培養・デバイス・予定超えの抗菌薬・入院の手続きの採血/Xp）は、いつもの選択肢を出す
   async quickCheck(ds) {
@@ -1207,6 +1285,17 @@ export const patientActions = {
       return;
     }
     if (k === 'ic') return recordIcFor(p, ymd());
+    // 0.26.0〜 薬・栄養は1タップで「変わりなし」⇔「未」。退院・転院と検査値は選んでもらう
+    if (k === 'medfeed') {
+      const cur = M.dailyGet(p).medfeed || null;
+      const next = cur ? null : 'same';
+      M.entrySet(p, 'medfeed', next);
+      await savePatient(p);
+      render();
+      ui.toast(`薬・栄養：${next ? '変わりなし' : '未'}`, async () => { M.entrySet(p, 'medfeed', cur); await savePatient(p); render(); });
+      return;
+    }
+    if (M.ENTRY_FIELDS.includes(k)) return patientActions.tapEntry({ ...ds, f: k });
     if (k === 'med') {
       const m = (p.meds || []).find((x) => x.id === ds.mid);
       if (m && K.medFinal(m) === 'final') {

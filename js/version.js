@@ -6,10 +6,19 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.25.0';
+export const APP_VERSION = '0.26.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.26.0',
+    items: [
+      '担当の人の TODO に「退院・転院」。見込み（未定も）か転院調整を入れたら済。そのあとは見込みをいつも出します',
+      '採血の日は「検査値を入れる」。読み込んだら済（「今日は入れない」も選べます）',
+      '毎日「薬・栄養」。丸を押せば「変わりなし」。変わったときは行を押して、直す画面へ',
+      '「全部済にする」は 薬・栄養 を「変わりなし」に。退院・転院と検査値は残します',
+    ],
+  },
   {
     v: '0.25.0',
     items: [

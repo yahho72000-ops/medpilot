@@ -893,3 +893,7 @@ body:has(.sm-panel) #toast-layer { bottom: auto; top: calc(env(safe-area-inset-t
 .when-grid .pill.on, .neo .when-grid .pill.on { background: #0FA3B1; border-color: #0FA3B1; color: #fff; }
 .when-now { margin: 12px 2px 4px; font-size: .95rem; }
 .when-now b { color: #0FA3B1; }
+
+/* ---- 0.26.0：入力の確認の行（退院・転院は済でも見込みをはっきり出す） ---- */
+.trow.fin.keep .tlabel { color: var(--text); }
+.trow.fin.keep .tstate .chip { white-space: normal; text-align: right; }

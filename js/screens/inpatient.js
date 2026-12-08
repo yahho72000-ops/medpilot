@@ -279,6 +279,17 @@ function dailyRows(p) {
 }
 const rowCount = (html) => (html.match(/class="trow/g) || []).length;
 
+// 0.26.0〜 入力の確認の行（退院・転院／検査値を入れる／薬・栄養）。退院・転院は済でも、いつも見込みを出す
+export function entryRows(p) {
+  const rows = M.entryChecks(p).map((e) => {
+    const look = e.open ? '' : e.tone === 'ok' ? 'on' : 'none';
+    const sub = e.open && e.sub ? `<span class="muted small">　${esc(e.sub)}</span>` : '';
+    const st = e.open && e.state === '未' ? '' : chip(e.state, e.f === 'discharge' && !e.open ? 'ok' : e.tone);
+    return [!e.open, `<div class="trow${e.open ? '' : ' fin'}${e.f === 'discharge' && !e.open ? ' keep' : ''}" data-act="tapEntry" data-f="${e.f}" data-pid="${p.id}">${checkBtn(p, e.f, '', look)}<div class="tlabel">${esc(e.label)}${sub}</div><div class="tstate">${st}</div></div>`];
+  });
+  return { open: rows.filter(([fin]) => !fin).map(([, h]) => h), fin: rows.filter(([fin]) => fin).map(([, h]) => h), count: rows.length };
+}
+
 export const inPatientScreen = {
   render(params) {
     const { id } = params;
@@ -311,10 +322,11 @@ export const inPatientScreen = {
     if (page === 1) {
       // 0.19.0〜 まだのものを上、済・なしは薄くして下へ。見出しの右に「残り 3／6」
       const daily = dailyRows(p);
+      const entry = entryRows(p);
       const clin = clinicalTodayRows(p);
       const rows = (list) => M.openFirst(list).map((t) => taskRow(p, t)).join('');
-      const todayOpen = daily.open.length + rowCount(clin) + todayTasks.filter(M.isOpen).length;
-      const todayAll = daily.count + rowCount(clin) + todayTasks.length;
+      const todayOpen = daily.open.length + entry.open.length + rowCount(clin) + todayTasks.filter(M.isOpen).length;
+      const todayAll = daily.count + entry.count + rowCount(clin) + todayTasks.length;
       return `${header(whoName(p), '入院患者')}
       ${pageTabs(1)}
       <div class="ppage">
@@ -324,7 +336,7 @@ export const inPatientScreen = {
       ${listTasks.length ? `${sec(M.GROUP_TITLES[listGroup], progHtml(listTasks.filter(M.isOpen).length, listTasks.length))}<div class="tlist">${rows(listTasks)}</div>` : ''}
       ${admitOpen ? `${sec('入院の手続き', progHtml(admitOpen, admitTasks.length))}<div class="tlist">${rows(admitTasks)}</div>` : ''}
       ${sec('今日のタスク（朝6時にリセット）', progHtml(todayOpen, todayAll))}
-      <div class="tlist">${daily.open.join('')}${clin}${rows(todayTasks.filter(M.isOpen))}${daily.fin.join('')}${rows(todayTasks.filter((t) => !M.isOpen(t)))}</div>
+      <div class="tlist">${daily.open.join('')}${entry.open.join('')}${clin}${rows(todayTasks.filter(M.isOpen))}${daily.fin.join('')}${rows(todayTasks.filter((t) => !M.isOpen(t)))}${entry.fin.join('')}</div>
       ${plans.length ? `<div class="future">${plans.map((g) => `<div class="frow" data-act="tapPlanGroup" data-lp="lpPlan" data-pid="${p.id}" data-k="${esc(g.key)}" ${g.blood ? 'data-blood="1"' : ''}>予定　${esc(g.label)}　${g.dates.map((d) => (g.dates.length === 1 ? mdw(d) : md(d))).join('・')}</div>`).join('')}</div>` : ''}
       <button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button>
       ${canMakeSet(p) ? `<div class="right-row"><button class="mini" data-act="makeSet" data-pid="${p.id}">今のタスクをセットにする</button></div>` : ''}
@@ -374,27 +386,28 @@ export const inPatientScreen = {
     swipeNext() { return setPage(2); },
     swipePrev() { return setPage(1); },
     // 家族IC の「今日した」「前の日」は actions.js（0.23.0〜 IC のタスクも済に）
+    // 0.26.0〜 退院見込み・転院調整は TODO の「退院・転院」の行と同じ（一度入れたら「未入力」に戻さない。「未定」がある）
     async setOutlook(ds) {
       const p = findPatient(ds.pid);
-      const v = await ui.choose('退院見込み', '', [...Object.entries(M.OUTLOOKS).map(([k, l]) => ({ v: k, label: l, tone: k === p.outlook ? 'btn' : 'btn2' })), { v: '__clear', label: '未設定に戻す', tone: 'btn3' }]);
+      const v = await ui.choose('退院見込み', '', Object.entries(M.OUTLOOKS).map(([k, l]) => ({ v: k, label: l, tone: k === p.outlook ? 'btn' : 'btn2' })));
       if (!v) return;
-      p.outlook = v === '__clear' ? null : v;
+      M.setOutlook(p, v);
       await savePatient(p);
       render();
     },
     async setTransfer(ds) {
       const p = findPatient(ds.pid);
       const opts = p.transferStart
-        ? [{ v: 'date', label: '開始日を変える' }, { v: 'clear', label: '「まだ」に戻す', tone: 'btn3' }]
+        ? [{ v: 'date', label: '開始日を変える' }, { v: 'clear', label: '転院調整をやめた', tone: 'btn3' }]
         : [{ v: 'today', label: '今日開始にする', tone: 'btn' }, { v: 'date', label: '日付を選んで開始' }];
       const v = await ui.choose('転院調整', p.transferStart ? `開始 ${mdw(p.transferStart)}` : 'まだ始めていません', opts);
       if (!v) return;
-      if (v === 'today') p.transferStart = ymd();
-      if (v === 'clear') p.transferStart = null;
+      if (v === 'today') M.setTransfer(p, ymd());
+      if (v === 'clear') M.setTransfer(p, null);
       if (v === 'date') {
         const d = await ui.custom(`<div class="sheet-title">転院調整の開始日</div><input id="sheet-date" type="date" value="${p.transferStart || ymd()}"><div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="dateOk">決定</button></div>`);
         if (!d) return;
-        p.transferStart = d;
+        M.setTransfer(p, d);
       }
       await savePatient(p);
       render();

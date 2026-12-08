@@ -38,7 +38,7 @@ function currentItem() {
   return null;
 }
 
-const snapOf = (p) => JSON.parse(JSON.stringify({ tasks: p.tasks || [], daily: p.daily || {}, lastICDate: p.lastICDate || null, icSnooze: p.icSnooze || null, meds: p.meds || [], devices: p.devices || [], cultures: p.cultures || [] }));
+const snapOf = (p) => JSON.parse(JSON.stringify({ tasks: p.tasks || [], daily: p.daily || {}, lastICDate: p.lastICDate || null, icSnooze: p.icSnooze || null, meds: p.meds || [], devices: p.devices || [], cultures: p.cultures || [], outlook: p.outlook || null, transferStart: p.transferStart || null, dischargeAt: p.dischargeAt || null }));
 function restoreSnap(p, s) { Object.assign(p, s); }
 
 // ---- 1件ごとのボタン ----
@@ -64,6 +64,10 @@ function buttonsFor(p, it) {
     return (c && c.stage !== 'submitted' ? B('c:done', '確認済', 'btn') : '') + B('c:neg', '陰性') + B('later', '明日へ');
   }
   if (it.type === 'med') return B('end', '今日で終了', 'btn') + B('m:later', '明日へ（1日延ばす）');
+  // 0.26.0〜 入力の確認。検査値の読み込みは患者のページから（ここでは「今日は入れない」だけ）
+  if (it.type === 'entry' && it.f === 'discharge') return Object.entries(M.OUTLOOKS).map(([k, l]) => B(`o:${k}`, k === 'unknown' ? '退院 未定' : `退院 ${l}`)).join('') + B('t:today', '転院調整を今日始めた');
+  if (it.type === 'entry' && it.f === 'lab') return B('l:skip', '今日は入れない');
+  if (it.type === 'entry' && it.f === 'medfeed') return B('mf:same', '変わりなし', 'btn');
   return '';
 }
 
@@ -120,6 +124,13 @@ export async function applyTidy(p, it, v) {
     if (v === 'end') { K.endMed(m, ymd()); return 'done'; }
     // 明日を最終日に（予定の日数を増やす。薬の「予定を延ばす」と同じ）
     if (v === 'm:later') { m.planDays = diffDays(tomorrow, m.start) + 1; return 'later'; }
+    return null;
+  }
+  if (it.type === 'entry') {
+    if (v.startsWith('o:')) { M.setOutlook(p, v.slice(2)); return 'done'; }
+    if (v === 't:today') { M.setTransfer(p, ymd()); return 'done'; }
+    if (v === 'l:skip') { M.entrySet(p, 'lab', 'skip'); return 'done'; }
+    if (v === 'mf:same') { M.entrySet(p, 'medfeed', 'same'); return 'done'; }
     return null;
   }
   return null;
