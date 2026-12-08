@@ -18,7 +18,7 @@ import * as Q from './quickline.js';
 import { cmpVersion, unseenNotes, WHATS_NEW, APP_VERSION } from './version.js';
 import { tidyQueue, applyTidy } from './screens/tidy.js';
 import { todoGroups, todoView } from './screens/todo.js';
-import { addLabel } from './actions.js';
+import { addLabel, setPickGroups } from './actions.js';
 import { checkBtn, taskRow, progHtml } from './screens/common.js';
 
 const results = [];
@@ -1102,6 +1102,37 @@ async function run() {
     addLabel({ name: '電話', date: '2026-12-05' }),
   ], ['追加する', '血糖を今日に追加', '血糖を 12/3・12/5 に追加', '日を選んでください', 'CTを 12/3 9:00 に追加', '頭部CTを30分後に追加', '頭部CTを2時間後に追加', '頭部CTを 16:05 に追加', '頭部CTを追加', '電話を 12/5 に追加']);
   ok('追加ボタン：長い名前は短く・日が多いときは「など◯日」', addLabel({ name: 'あいうえおかきくけこさしすせそ', today: true }).startsWith('あいうえおかきくけ…') && /12\/3 など5日/.test(addLabel({ name: 'Xp', dates: ['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'], datesMode: true })));
+
+  // ---- 0.24.0：TODO のセットを作る画面（名前ごとに1行・1つの名前に何日でも）・足す前に選ぶ ----
+  {
+    const old = { items: [{ label: '血液検査', offset: 0, steps: 3 }, { label: 'Xp', offset: 0, steps: 3 }, { label: '血液検査', offset: 2, steps: 3 }, { label: '血液検査', offset: 1, steps: 3 }, { label: 'ﾘﾊﾋﾞﾘ依頼', offset: 0, steps: 2 }, { label: '  ', offset: 1, steps: 2 }] };
+    eq('セット：名前ごとに1行（日は早い順・空の名前は入れない）', M.setRows(old), [
+      { label: '血液検査', steps: 3, offsets: [0, 1, 2] },
+      { label: 'Xp', steps: 3, offsets: [0] },
+      { label: 'ﾘﾊﾋﾞﾘ依頼', steps: 2, offsets: [0] },
+    ]);
+    eq('セット：行から中身へ（1日1つ・同じ日は1つ・日がなければその日）', M.setFromRows([
+      { label: '血液検査', steps: 3, offsets: [2, 1, 1] },
+      { label: '嚥下評価', steps: 2, offsets: [] },
+      { label: '', steps: 2, offsets: [0] },
+    ]), [
+      { label: '血液検査', offset: 1, steps: 3 },
+      { label: '血液検査', offset: 2, steps: 3 },
+      { label: '嚥下評価', offset: 0, steps: 2 },
+    ]);
+    const round = M.setFromRows(M.setRows(old));
+    eq('セット：行にして戻しても中身は同じ（空の名前だけ消える）', round.length, 5);
+    eq('セット：日の書き方', [M.offsetsText([2, 1]), M.offsetsText([]), M.offsetsText([0, 7, 14]), M.OFFSET_TEXT(3)], ['翌日・2日後', 'その日', 'その日・1週間後・2週間後', '3日後']);
+    const twoDays = { id: 'S2', name: '入院2日目', where: 'in', items: M.setFromRows([{ label: '血液検査', steps: 3, offsets: [1, 2] }, { label: 'Xp', steps: 3, offsets: [0] }]) };
+    const QK2 = '2026-12-08';
+    eq('セット：明日・明後日の血液検査を1回で（今日使う）', M.expandSet(twoDays, null, QK2).map((x) => [x.label, x.dates]), [['血液検査', ['2026-12-09']], ['血液検査', ['2026-12-10']], ['Xp', null]]);
+    eq('セット：カレンダーで選んだ日を「その日」に', M.expandSet(twoDays, ['2026-12-10'], QK2).map((x) => x.dates[0]), ['2026-12-11', '2026-12-12', '2026-12-10']);
+    const g = setPickGroups(M.expandSet(twoDays, null, QK2));
+    eq('足す前に選ぶ：名前ごとに1行（血液検査は2日で1行）', g.map((x) => [x.label, x.list.length]), [['血液検査', 2], ['Xp', 1]]);
+    const p2 = M.newPatient({ location: 'inpatient', admitDate: QK2 });
+    const r2 = M.addPlanItems(p2, M.expandSet(twoDays, null, QK2).filter((x) => x.label !== 'Xp'), QK2);
+    eq('Xp を外して足す：血液検査の予定日だけ入る', [r2.added, (p2.bloodDays || []).slice().sort(), p2.tasks.filter((t) => t.label === 'Xp').length], [2, ['2026-12-09', '2026-12-10'], 0]);
+  }
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

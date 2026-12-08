@@ -1,9 +1,9 @@
 // 設定・ひな形の編集・検査項目
 
-import { esc, uuid, $ } from '../util.js';
+import { esc, $ } from '../util.js';
 import { state, saveMeta, setDemo, clearDemo, wipeAll, lockMinutes, LOCK_CHOICES, stayMinutes, stayText, STAY_CHOICES } from '../store.js';
 import * as M from '../model.js';
-import { go, render, current } from '../router.js';
+import { go, render, current, getStack } from '../router.js';
 import { header, sec, isNeo } from './common.js';
 import { icon } from '../icons.js';
 import { TEMPLATES } from './summary.js';
@@ -360,39 +360,41 @@ export const tplEditScreen = {
 const cur = () => current().params.k;
 async function saveTpl() { await saveMeta('templates'); render(); }
 
-// ---- TODO のセット（0.11.0〜。入院患者のタスクを何個かまとめて足す） ----
-const SET_OFFSETS = [0, 1, 2, 3, 4, 5, 6, 7, 10, 14];
+// ---- TODO のセット（0.11.0〜。タスクを何個かまとめて足す） ----
+// 0.24.0〜 ホームの「TODO のセット」からも開く。作る・直すは screens/setmaker.js（taskSetEdit）
 const sets = () => state.meta.taskSets || (state.meta.taskSets = []);
 const setOf = (id) => sets().find((x) => x.id === id);
 async function saveSets() { await saveMeta('taskSets'); render(); }
-async function askOffset(label, cur = 0) {
-  const v = await ui.choose(`${label}：いつ？`, '「その日」＝セットを使った日（今日、またはカレンダーで選んだ日）', SET_OFFSETS.map((n) => ({ v: String(n), label: M.OFFSET_TEXT(n), tone: n === cur ? 'btn' : 'btn2' })));
-  return v === null ? null : Number(v);
-}
+// 入院のセットの中身：「その日 血液検査・Xp ／ 翌日 血液検査」
+// 0.24.0〜 作る画面と同じ「名前（日）」の並び（例：血液検査（翌日・2日後）・Xp（その日））
+const setLine = (x) => (M.setWhere(x) === 'er'
+  ? (x.items || []).map((it) => it.label).join('・')
+  : M.setRows(x).map((r) => `${r.label}（${M.offsetsText(r.offsets)}）`).join('・')) || '中身がありません';
 
 // 0.17.0〜 救急外来のセット（中身は全部「その日」）と入院患者のセットに分ける
 const SET_WHERE = { er: '救急外来', in: '入院患者' };
 export const taskSetsScreen = {
   render() {
     const list = sets();
+    // 0.24.0〜 カードを押すと直す画面。入院患者のセットを上に（ユーザーはふだん入院患者を見ている）
     const card = (x, first) => `<div class="card set-card">
-        <div class="row-between"><b>${esc(x.name)}</b><span class="nowrap">
+        <div class="row-between"><button class="set-open" data-act="setEdit" data-id="${esc(x.id)}"><b>${esc(x.name)}</b><span class="muted small">${esc(setLine(x))}</span></button><span class="nowrap">
           <button class="mini" data-act="setUp" data-id="${esc(x.id)}" ${first ? 'disabled' : ''} aria-label="上へ">▲</button>
-          <button class="mini" data-act="setEdit" data-id="${esc(x.id)}">直す</button>
-          <button class="mini danger-tx" data-act="setDel" data-id="${esc(x.id)}">削除</button></span></div>
-        <div class="muted small">${esc(M.setWhere(x) === 'er' ? x.items.map((it) => it.label).join('・') || '中身がありません' : M.setSummary(x) || '中身がありません')}</div>
+          <button class="mini" data-act="setEdit" data-id="${esc(x.id)}">直す</button></span></div>
       </div>`;
     const part = (w, note) => {
       const own = M.setsFor(list, w);
       return `${sec(`${SET_WHERE[w]}のセット`)}
         <div class="muted small">${note}</div>
         ${own.map((x, i) => card(x, i === 0)).join('') || '<div class="card"><div class="muted small">まだありません</div></div>'}
-        <button class="btn2" data-act="setNew" data-w="${w}">＋ ${SET_WHERE[w]}のセットを作る</button>`;
+        <button class="${w === 'in' ? 'btn' : 'btn2'}" data-act="setNew" data-w="${w}">＋ ${SET_WHERE[w]}のセットを作る</button>`;
     };
-    return `${header('TODO のセット', '設定')}
-      <div class="muted small">何個かのタスクを、ボタン1つで足せます。1行で入れるでも、セットの名前を書けば入ります（「3番 胸痛」「ジロー 入院2日目」。「（見本）」は書かなくても）。</div>
-      ${part('er', 'タスクを足す画面とすぐ登録の色の付いたボタン・まとめてTODO で使えます。中身は全部その日に入ります。「（見本）」は見本なので、名前も中身も自由に直してください。')}
-      ${part('in', 'タスクを足す画面の色の付いたボタン・まとめてTODO で使えます。患者ページの「今のタスクをセットにする」からも作れます。')}`;
+    const st = getStack();
+    const prev = st[st.length - 2];
+    return `${header('TODO のセット', prev && prev.name === 'menu' ? 'ホーム' : '設定')}
+      <div class="muted small">何個かのタスクを、ボタン1つで足せます。タスクを足す小窓のいちばん上に出ます。1行で入れるでも、セットの名前を書けば入ります（「3番 胸痛」「ジロー 入院2日目」。「（見本）」は書かなくても）。</div>
+      ${part('in', '1つの名前を何日にも入れられます（例：血液検査を翌日・2日後）。患者ページの「今のタスクをセットにする」からも作れます。')}
+      ${part('er', 'すぐ登録・まとめてTODO でも使えます。中身は全部その日に入ります。「（見本）」は見本なので、名前も中身も自由に直してください。')}`;
   },
   actions: {
     setEdit(ds) { go('taskSetEdit', { id: ds.id }); },
@@ -418,79 +420,11 @@ export const taskSetsScreen = {
       await saveSets();
       ui.toast('削除しました', async () => { state.meta.taskSets = before; await saveSets(); });
     },
-    async setNew(ds) {
-      const where = ds.w === 'er' ? 'er' : 'in';
-      const name = await ui.promptText({ title: `${SET_WHERE[where]}のセットを作る`, label: 'セットの名前', placeholder: where === 'er' ? '例：胸痛、腹痛' : '例：入院2日目、術後' });
-      if (!name) return;
-      if (sets().some((x) => x.name.normalize('NFKC').trim() === name.normalize('NFKC'))) return ui.toast('同じ名前のセットがあります');
-      const x = { id: uuid(), name, where, items: [] };
-      sets().push(x);
-      await saveMeta('taskSets');
-      go('taskSetEdit', { id: x.id });
-    },
+    // 0.24.0〜 名前も中身も、作る画面で入れる（保存するまでセットはできない）
+    setNew(ds) { go('taskSetEdit', { new: ds.w === 'er' ? 'er' : 'in' }); },
   },
 };
 
-export const taskSetEditScreen = {
-  render({ id }) {
-    const x = setOf(id);
-    if (!x) return `${header('TODO のセット', 'セット')}<div class="muted">このセットはありません</div>`;
-    // 救急外来のセット（0.17.0〜）は日をずらさない（全部その日）。採血もふつうのタスク
-    const er = M.setWhere(x) === 'er';
-    const rows = (x.items || []).map((it, i) => {
-      const blood = !er && M.isBloodName(it.label);
-      return `<div class="tpl-row set-row"><span class="tpl-label">${esc(it.label)}</span>
-        ${er ? '' : `<button class="mini" data-act="setItemOff" data-i="${i}">${M.OFFSET_TEXT(it.offset)}</button>`}
-        ${blood ? '<span class="muted tiny">今日の採血</span>' : `<button class="mini" data-act="setItemSteps" data-i="${i}">${it.steps === 3 ? '3段階' : '2段階'}</button>`}
-        <button class="mini danger-tx" data-act="setItemDel" data-i="${i}">削除</button></div>`;
-    }).join('');
-    return `${header(`セット：${x.name}`, 'セット')}
-      <div class="card kvlist"><button class="kv btnrow" data-act="setRename"><span>名前</span><span class="muted">${esc(x.name)} ›</span></button><div class="kv"><span>使うところ</span><span class="muted">${er ? '救急外来' : '入院患者'}</span></div></div>
-      <div class="card tpl-list">${rows || '<div class="muted small">タスクがありません。下の「＋ タスクを足す」から入れてください。</div>'}</div>
-      <button class="btn2" data-act="setItemAdd">＋ タスクを足す</button>
-      <div class="muted small">${er
-        ? '救急外来のセットは、全部その日のタスクになります。同じ名前のタスクがもうあれば足しません（ひな形の「血液検査」など）。2段階＝未 → 済、3段階＝オーダー → 確認。'
-        : '「その日」＝セットを使った日（今日、またはカレンダーで選んだ日）。「翌日」「3日後」は、その日から数えます。2段階＝未 → 済、3段階＝オーダー → 確認。採血・血液検査は「今日の採血」の予定日になります。'}</div>`;
-  },
-  actions: {
-    async setRename() {
-      const x = setOf(current().params.id);
-      const t = await ui.promptText({ title: '名前を変える', value: x.name });
-      if (!t || t === x.name) return;
-      if (sets().some((s) => s !== x && s.name.normalize('NFKC').trim() === t.normalize('NFKC'))) return ui.toast('同じ名前のセットがあります');
-      x.name = t;
-      await saveSets();
-    },
-    async setItemAdd() {
-      const x = setOf(current().params.id);
-      const sug = ['血液検査', 'Xp', ...(state.meta.history.tasks || []).filter((s) => s !== 'Xp' && !M.isBloodName(s))];
-      const label = await ui.promptText({ title: 'タスクを足す', label: 'タスクの名前', placeholder: '例：Xp、心電図', suggestions: sug, note: TASK_NAME_NOTE });
-      if (!label) return;
-      const off = M.setWhere(x) === 'er' ? 0 : await askOffset(label, 0);
-      x.items = [...(x.items || []), { label, offset: off === null ? 0 : off, steps: M.defaultSteps(label, (state.meta.history && state.meta.history.taskSteps) || {}) }];
-      await saveSets();
-    },
-    async setItemOff(ds) {
-      const x = setOf(current().params.id);
-      const it = x.items[Number(ds.i)];
-      const off = await askOffset(it.label, it.offset || 0);
-      if (off === null) return;
-      it.offset = off;
-      await saveSets();
-    },
-    async setItemSteps(ds) {
-      const x = setOf(current().params.id);
-      const it = x.items[Number(ds.i)];
-      it.steps = it.steps === 3 ? 2 : 3;
-      await saveSets();
-    },
-    async setItemDel(ds) {
-      const x = setOf(current().params.id);
-      x.items.splice(Number(ds.i), 1);
-      await saveSets();
-    },
-  },
-};
 
 // ---- 検査項目 ----
 export const labItemsScreen = {

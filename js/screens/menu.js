@@ -65,6 +65,8 @@ function neoHome(c, backupBox, install) {
   const quick = c.inp || c.er
     ? `<button class="qcard" data-act="goQuickLine">${icon('pen')}<span class="qcard-t"><b>1行で TODO を入れる</b><small>例：ジロー 明日 採血、3番 16時 CT</small></span><span class="qplus">${icon('plus')}</span></button>`
     : '';
+  // 0.24.0〜 TODO のセット（作る・直す）。患者がいなくても出す
+  const setCard = `<button class="qcard qcard-set" data-act="goTaskSets">${icon('todo')}<span class="qcard-t"><b>TODO のセット</b><small>作る・直す（今 ${(state.meta.taskSets || []).length}個）</small></span><span class="qplus">${icon('plus')}</span></button>`;
   const left = (n, people) => (people ? `<span class="${n ? 'left' : 'done'}">${n ? `残り ${n}` : 'おつかれさま！'}</span>` : '');
   const inSub = !c.inp ? '' : !c.inOtherN ? left(c.inMine, c.inp)
     : `<span class="${c.inMine ? 'left' : 'done'}">担当 ${c.inMine ? `残り ${c.inMine}` : 'おつかれさま！'}</span><span>担当外 ${c.inOther ? `残り ${c.inOther}` : 'なし'}</span>`;
@@ -75,7 +77,7 @@ function neoHome(c, backupBox, install) {
     </button>`;
   return `<div class="home-hdr">${logo({ date: todayJa() })}<button class="lockbtn" data-act="lockNow" aria-label="ロックする">${icon('lock')}</button></div>
     ${s.ring === false ? '' : dashHtml()}
-    ${quick}${alertBox}${install}
+    ${quick}${setCard}${alertBox}${install}
     <div class="bento">
       ${tile('goEr', 'c-er', 'ambulance', '救急外来', c.er, left(c.erLeft, c.er))}
       ${tile('goIn', 'c-in', 'bed', '入院患者', c.inp, inSub)}
@@ -133,8 +135,9 @@ export const menuScreen = {
     const quick = c.inp || c.er
       ? `<button class="ql-entry" data-act="goQuickLine"><span class="ql-entry-t">✎ 1行で TODO を入れる</span><span class="muted small">例：ジロー 明日 採血、3番 16時 CT</span></button>`
       : '';
+    const setEntry = `<button class="ql-entry" data-act="goTaskSets"><span class="ql-entry-t">☰ TODO のセット</span><span class="muted small">作る・直す（今 ${(state.meta.taskSets || []).length}個）</span></button>`;
     return `<div class="brand-hdr"><div class="brand">MedPilot</div><div class="muted">${todayJa()}</div></div>
-      ${quick}${alertBox}${install}
+      ${quick}${setEntry}${alertBox}${install}
       <div class="tiles">
         ${tile('goEr', '救急外来', c.er, '人', '', left(c.erLeft, c.er))}
         ${tile('goIn', '入院患者', c.inp, '人', '', inSub)}
@@ -155,5 +158,6 @@ export const menuScreen = {
     goHandoff() { go('handoff', { tab: 'er' }); },
     goSettings() { go('settings'); },
     goBackup() { go('settings'); },
+    goTaskSets() { go('taskSets'); },
   },
 };

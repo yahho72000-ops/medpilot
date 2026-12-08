@@ -558,7 +558,37 @@ export function expandSet(set, bases = null, key = dayKey()) {
   }
   return out;
 }
-export const OFFSET_TEXT = (n) => (!n ? 'その日' : n === 1 ? '翌日' : `${n}日後`);
+export const OFFSET_TEXT = (n) => (!n ? 'その日' : n === 1 ? '翌日' : n === 7 ? '1週間後' : n === 14 ? '2週間後' : `${n}日後`);
+// セットの中で選べる日（「その日」から何日後か）
+export const SET_OFFSETS = [0, 1, 2, 3, 4, 5, 6, 7, 10, 14];
+// 0.24.0〜 セットを作る画面は名前ごとに1行（1つの名前に何日でも。例：血液検査を翌日・2日後）
+// set.items は今までどおり1日1つ（{ label, offset, steps }）。行 → [{ label, steps, offsets: [1, 2] }]
+export function setRows(set) {
+  const out = [];
+  const by = new Map();
+  for (const x of (set && set.items) || []) {
+    const k = sameName(x.label);
+    if (!k) continue;
+    const off = Math.max(0, Number(x.offset) || 0);
+    let r = by.get(k);
+    if (!r) { r = { label: x.label, steps: x.steps === 3 ? 3 : 2, offsets: [] }; by.set(k, r); out.push(r); }
+    if (!r.offsets.includes(off)) r.offsets.push(off);
+  }
+  for (const r of out) r.offsets.sort((a, b) => a - b);
+  return out;
+}
+// 行 → set.items（日が早い順。日がなければ「その日」）
+export function setFromRows(rows) {
+  const items = [];
+  for (const r of rows || []) {
+    if (!sameName(r.label)) continue;
+    const offs = [...new Set((r.offsets && r.offsets.length ? r.offsets : [0]).map((n) => Math.max(0, Number(n) || 0)))].sort((a, b) => a - b);
+    for (const offset of offs) items.push({ label: r.label, offset, steps: r.steps === 3 ? 3 : 2 });
+  }
+  return items;
+}
+// 「翌日・2日後」
+export const offsetsText = (offs) => (offs && offs.length ? [...new Set(offs)].sort((a, b) => a - b).map(OFFSET_TEXT).join('・') : 'その日');
 // セットの使い先（0.17.0〜）：'er'＝救急外来（中身は全部「その日」）、'in'＝入院患者（前からのセットは入院）
 export const setWhere = (s) => (s && s.where === 'er' ? 'er' : 'in');
 export const setsFor = (sets, where) => (sets || []).filter((s) => setWhere(s) === where);

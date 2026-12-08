@@ -277,20 +277,29 @@ function watchAddLabel() {
   for (const ev of ['input', 'change', 'picked']) sh.addEventListener(ev, () => updateAddLabel());
 }
 
-// 救急外来・フォローのタスクの小窓。sets：救急外来のセット（色の付いたボタン、0.17.0〜）
-async function taskSheet(p, { title = 'タスクを追加', withDate = false, defaultDate = '', sets = [] } = {}) {
+// 0.24.0〜 小窓のいちばん上の「セット」の段（0個でも「＋ セットを作る」を出す）。その下が名前のボタン
+function setSection(where, sets, hasNames) {
+  const btns = sets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
+  return `<div class="lbl sheet-sec">セット（押すと、中身を選んで足す）</div>
+    <div class="chips-row">${btns}<button class="pill pill-edit pill-newset" data-act="newSetFromSheet" data-w="${where}">＋ セットを作る</button></div>
+    ${hasNames ? '<div class="lbl sheet-sec">ひとつずつ（押すと名前が入る）</div>' : ''}`;
+}
+const SET_HELP = 'セットを押すと中身が出ます。いらないもののチェックを外して足します。セットは「＋ セットを作る」かホームの「TODO のセット」で作れます。';
+
+// 救急外来・フォローのタスクの小窓。sets：救急外来のセット（0.17.0〜）。setWhere：セットの段を出す場所（'er'。フォローは出さない）
+async function taskSheet(p, { title = 'タスクを追加', withDate = false, defaultDate = '', sets = [], setWhere = null } = {}) {
   const setNames = new Set(sets.map((x) => x.name));
   const sug = (state.meta.history.tasks || []).filter((s) => !setNames.has(s));
-  const setBtns = sets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
   // 0.19.0〜 説明は「？ 使い方」にたたむ。段階もたたむ（自動）。名前の欄で Enter を押しても追加
   const html = `<div class="sheet-title">${esc(title)}</div>
     <input id="sheet-input" type="text" autocomplete="off" enterkeyhint="done" aria-label="タスクの名前" placeholder="タスクの名前（例：喀痰培養の提出）">
     <div class="warn-a tiny">${TASK_NAME_SHORT}</div>
-    ${sug.length || setBtns ? `<div class="chips-row">${setBtns}${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}` : ''}
+    ${setWhere ? setSection(setWhere, sets, sug.length > 0) : ''}
+    ${sug.length ? `<div class="chips-row">${sug.slice(0, 12).map((s) => nameBtn('taskQuick', s)).join('')}${NAMES_EDIT}</div>${NAMES_HINT}` : ''}
     ${stepsFold()}
     ${timeRow()}
     ${withDate ? `<label class="lbl" for="sheet-date">日付（予定・期限）</label><input id="sheet-date" type="date" value="${esc(defaultDate)}">` : ''}
-    ${helpFold([sug.length ? NAMES_NOTE : '', setBtns ? '色の付いたボタンはセットです。押すと、まとめてすぐ足します。' : '', '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', TIME_HELP()])}
+    ${helpFold([sug.length ? NAMES_NOTE : '', setWhere ? SET_HELP : '', '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', TIME_HELP()])}
     <div class="err" id="sheet-err"></div>
     <div class="grid2 add-row"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOk">追加する</button></div>`;
   const pr = ui.custom(html);
@@ -310,20 +319,21 @@ function taskSheetMulti({ title = 'タスクを追加' } = {}) {
   const inSets = taskSets('in');
   const setNames = new Set(taskSets().map((x) => x.name));
   const sug = (state.meta.history.tasks || []).filter((s) => !PRESETS.includes(s) && !M.isBloodName(s) && !setNames.has(s)).slice(0, 10);
-  const sets = inSets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
   const chips = PRESETS.map((s) => `<button class="pill" data-act="taskPreset" data-v="${esc(s)}" data-preset="1">${esc(s)}</button>`).join('') + sug.map((s) => nameBtn('taskPreset', s)).join('');
   // 0.19.0〜 説明は「？ 使い方」にたたむ。段階もたたむ（自動）。名前の欄で Enter を押しても追加
+  // 0.24.0〜 いちばん上に「セット」の段（ユーザー：ここにセットを出したい・自分で作りたい）
   const pr = ui.custom(`<div class="sheet-title">${esc(title)}</div>
     <input id="sheet-input" type="text" autocomplete="off" enterkeyhint="done" aria-label="タスクの名前" placeholder="タスクの名前（例：Xp、喀痰培養の提出）">
     <div class="warn-a tiny">${TASK_NAME_SHORT}</div>
-    <div class="chips-row">${sets}${chips}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}
+    ${setSection('in', inSets, true)}
+    <div class="chips-row">${chips}${sug.length ? NAMES_EDIT : ''}</div>${NAMES_HINT}
     <div id="ts-blood" class="card small hidden">選んだ日の「今日の採血」が「あり（確認未）」になります（タスクにはなりません）。</div>
     ${stepsFold('ts-steps')}
     <div class="lbl">日付</div>
     <div class="seg" data-pick="when"><button class="on" data-act="pick" data-v="today">今日</button><button data-act="pick" data-v="dates">日付を選ぶ（何日でも）</button></div>
     <div id="ts-cal" class="hidden">${calendarHtml([])}</div>
     ${timeRow()}
-    ${helpFold([NAMES_NOTE, sets ? '色の付いたボタンはセットです。今日ならすぐ足します。日付を選んでから押すと、その日を「その日」にして足します。' : '', '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', '「オーダー → 確認」のものを日付つきで入れると、「オーダー済（結果待ち）」から始まります（時刻を付けたものは「未」から）。', TIME_HELP()])}
+    ${helpFold([NAMES_NOTE, `${SET_HELP}日付を選んでからセットを押すと、その日を「その日」にして足します。`, '段階は名前から自動で決まります（検査・画像・コンサルトは「オーダー → 確認」）。「段階」を押すと変えられます。', '「オーダー → 確認」のものを日付つきで入れると、「オーダー済（結果待ち）」から始まります（時刻を付けたものは「未」から）。', TIME_HELP()])}
     <div class="err" id="sheet-err"></div>
     <div class="grid2 add-row"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="taskOkMulti">追加する</button></div>`);
   $('#sheet-input').addEventListener('input', updateTaskSheet);
@@ -372,10 +382,49 @@ export async function applyPlans(pairs, msg) {
   return res;
 }
 
+// 0.24.0〜 セットを押したら、中身にチェックを付けて出す。いらないものを外してから足す（ユーザーの答え 6b）
+// 名前ごとに1行（血液検査を翌日・2日後 なら1行）。選んだものの items か null
+export function setPickGroups(items) {
+  const groups = [];
+  const by = new Map();
+  for (const it of items) {
+    const k = String(it.label).normalize('NFKC').trim();
+    if (!by.has(k)) { const g = { label: it.label, list: [] }; by.set(k, g); groups.push(g); }
+    by.get(k).list.push(it);
+  }
+  return groups;
+}
+const setWhenText = (g) => [...new Set(g.list.flatMap((it) => (it.dates && it.dates.length ? it.dates : [''])))].sort().map((d) => (d ? mdw(d) : '今日')).join('・');
+async function pickSetItems(set, items, people) {
+  const inp = M.setWhere(set) === 'in';
+  const groups = setPickGroups(items);
+  const rows = groups.map((g, i) => `<label class="ck-row"><input type="checkbox" data-si="${i}" checked><span class="ck-body"><span>${esc(g.label)}</span><span class="muted small">${inp && g.list[0].blood ? '採血の予定：' : ''}${esc(setWhenText(g))}</span></span></label>`).join('');
+  const pr = ui.custom(`<div class="sheet-title">セット「${esc(set.name)}」</div>
+    <div class="muted small">足すものにチェックが付いています。いらないものは外してください${people > 1 ? `（${people}人に足します）` : ''}。</div>
+    <div class="ck-list mine-list">${rows}</div>
+    <div class="err" id="si-err"></div>
+    <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="setPickOk" id="si-ok">${groups.length}個を足す</button></div>`);
+  const sh = $('.sheet');
+  if (sh) sh.addEventListener('change', () => {
+    const n = $$('input[data-si]').filter((x) => x.checked).length;
+    const b = $('#si-ok');
+    if (b) b.textContent = n ? `${n}個を足す` : '1つも選んでいません';
+    const e = $('#si-err');
+    if (e) e.textContent = '';
+  });
+  const picked = await pr;
+  if (!picked) return null;
+  return picked.flatMap((i) => (groups[i] ? groups[i].list : []));
+}
+
 // 同じもの（1つのタスクかセット）を何人にも
 async function addPlanTo(ps, r) {
-  const items = itemsFor(r);
-  if (!items.length) return ui.toast('このセットには中身がありません（設定 → TODO のセット）');
+  let items = itemsFor(r);
+  if (!items.length) return ui.toast('このセットには中身がありません（ホームの「TODO のセット」で直せます）');
+  if (r.set) {
+    items = await pickSetItems(findSet(r.set) || { name: 'セット' }, items, ps.length);
+    if (!items) return;
+  }
   const name = r.set ? `「${(findSet(r.set) || {}).name || 'セット'}」` : r.label;
   const when = r.time ? timeDesc(r.time, r.dates) : r.dates ? r.dates.map(md).join('・') : '今日';
   await applyPlans(ps.map((p) => ({ p, items, fromSet: !!r.set })), (x) => {
@@ -1041,7 +1090,7 @@ export const patientActions = {
     const er = p.location === 'er';
     const withDate = !er;
     const def = p.location === 'followup' ? addDays(ymd(), 3) : '';
-    const r = await taskSheet(p, { withDate, defaultDate: def, title: 'タスクを追加', sets: er ? taskSets('er') : [] });
+    const r = await taskSheet(p, { withDate, defaultDate: def, title: 'タスクを追加', sets: er ? taskSets('er') : [], setWhere: er ? 'er' : null });
     if (!r) return;
     if (r.set) return addPlanTo([p], r);
     // 時刻つき（0.17.0〜）：同じ名前の「未」があれば、それに時刻を付ける（◯分後は今日）
@@ -1217,6 +1266,17 @@ export const patientActions = {
     if (!dates.length) return void ($('#sheet-err').textContent = '先にカレンダーで「その日」にする日を選んでから、セットを押してください');
     ui.resolveSheet({ set: ds.v, dates });
   },
+  // 0.24.0〜 セットの中身を選ぶ小窓の「足す」
+  setPickOk() {
+    const v = $$('input[data-si]').filter((x) => x.checked).map((x) => Number(x.dataset.si));
+    if (!v.length) return void ($('#si-err').textContent = '1つ以上チェックしてください');
+    ui.resolveSheet(v);
+  },
+  // 0.24.0〜 小窓の「＋ セットを作る」：小窓を閉じて、セットを作る画面へ
+  newSetFromSheet(ds) {
+    ui.resolveSheet(null);
+    go('taskSetEdit', { new: ds.w === 'er' ? 'er' : 'in' });
+  },
   calDay(ds, el) { toggleCalDay(el); updateAddLabel(); },
   datesOk() { ui.resolveSheet(calSelected()); },
 
@@ -1253,7 +1313,7 @@ export const patientActions = {
       if (r) await addPlanTo(ps, r);
       return;
     }
-    const r = await taskSheet(null, { title, sets: taskSets('er') });
+    const r = await taskSheet(null, { title, sets: taskSets('er'), setWhere: 'er' });
     if (!r) return;
     if (r.set) await addPlanTo(ps, r);
     else await addPlanTo(ps, { label: r.label, steps: r.steps, dates: null, blood: false, time: r.time || null });
@@ -1334,7 +1394,7 @@ export const patientActions = {
     const r = await ui.custom(`<div class="sheet-title">今のタスクをセットにする</div>
       <label class="lbl" for="ms-name">セットの名前</label>
       <input id="ms-name" type="text" autocomplete="off" placeholder="例：入院2日目、術後">
-      <div class="muted small">チェックしたものを1つのセットにします。いちばん早い日を「その日」にして、ほかは「翌日」「3日後」のようにします。あとで 設定 →「TODO のセット」で直せます。</div>
+      <div class="muted small">チェックしたものを1つのセットにします。いちばん早い日を「その日」にして、ほかは「翌日」「3日後」のようにします。あとでホームの「TODO のセット」で直せます。</div>
       <div class="ck-list mine-list">${rows}</div>
       <div class="err" id="ms-err"></div>
       <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="makeSetOk">作る</button></div>`);

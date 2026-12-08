@@ -9,7 +9,8 @@ import { erListScreen, erPatientScreen, registerScreen } from './screens/er.js';
 import { inListScreen, inPatientScreen } from './screens/inpatient.js';
 import { labImportScreen, labConfirmScreen } from './screens/lab.js';
 import { followupScreen, pastScreen, pastViewScreen } from './screens/followup.js';
-import { settingsScreen, tplEditScreen, labItemsScreen, notifySettingsScreen, favMedsScreen, nutriSettingsScreen, taskSetsScreen, taskSetEditScreen, applyLook } from './screens/settings.js';
+import { settingsScreen, tplEditScreen, labItemsScreen, notifySettingsScreen, favMedsScreen, nutriSettingsScreen, taskSetsScreen, applyLook } from './screens/settings.js';
+import { setMakerScreen } from './screens/setmaker.js';
 import { quickLineScreen } from './screens/quickline.js';
 import { lockScreen, setupScreen, lock, resumeOpen } from './screens/lock.js';
 import { graphScreen } from './screens/graph.js';
@@ -48,7 +49,8 @@ register({
   favMeds: favMedsScreen,
   nutriSettings: nutriSettingsScreen,
   taskSets: taskSetsScreen,
-  taskSetEdit: taskSetEditScreen,
+  // 0.24.0〜 セットを作る・直す画面（{ id } で直す、{ new: 'in'|'er' } で作る）
+  taskSetEdit: setMakerScreen,
   quickLine: quickLineScreen,
   todoAll: todoAllScreen,
   tidy: tidyScreen,
@@ -114,7 +116,7 @@ document.addEventListener('touchend', (e) => {
 }, { passive: true });
 
 // スワイプでは戻らない画面（入力の途中で、うっかり戻ると入れたものが消える画面）
-const NO_SWIPE_BACK = new Set(['menu', 'tidy', 'lock', 'setup', 'register', 'summaryImport', 'summaryConfirm', 'summaryBulk', 'labImport', 'labConfirm', 'cultureImport', 'cultureConfirm', 'tplEdit']);
+const NO_SWIPE_BACK = new Set(['menu', 'tidy', 'lock', 'setup', 'register', 'summaryImport', 'summaryConfirm', 'summaryBulk', 'labImport', 'labConfirm', 'cultureImport', 'cultureConfirm', 'tplEdit', 'taskSetEdit']);
 function swipeBack() {
   const cur = current();
   if (!cur || NO_SWIPE_BACK.has(cur.name) || ui.sheetOpen()) return;

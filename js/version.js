@@ -6,10 +6,18 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.23.0';
+export const APP_VERSION = '0.24.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.24.0',
+    items: [
+      'ホームに「TODO のセット」。自分でセットを作れます（名前を押して、いつかを選ぶだけ）',
+      '1つの名前を何日にも入れられます（例：血液検査を翌日・2日後）',
+      'タスクを足す小窓のいちばん上にセット。押すと中身が出るので、いらないものを外して足します',
+    ],
+  },
   {
     v: '0.23.0',
     items: [
