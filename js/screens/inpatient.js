@@ -248,6 +248,17 @@ function wardBlock(p) {
   return ps.map((x, i) => `<div class="kv" data-act="tapWardPeriod" data-pid="${p.id}" data-i="${i}"><span>${x.to ? esc(x.ward) : `<b>${esc(p.bed || x.ward)}</b>`}</span><span class="${x.to ? 'muted' : ''}">${md(x.from)}〜${x.to ? md(x.to) : '（今）'}</span></div>`).join('');
 }
 
+// 家族IC の行（0.25.0〜 TODO のページの「家族IC・デバイス」に。前は詳細の「家族IC・退院・転院」）
+function icRow(p, icText) {
+  const snooze = M.icOver(p) && M.icSnoozeUntil(p) ? `（${md(M.icSnoozeUntil(p))}まで延長）` : '';
+  return `<div class="kv kv-ic"><span>家族IC</span><span>${M.icWarn(p) ? chip(icText, 'r', 'bold') : `<span class="muted">${esc(icText)}${snooze}</span>`}<span class="ic-btns">${M.icOver(p) ? `<button class="mini" data-act="icSnooze" data-pid="${p.id}">延ばす</button>` : ''}<button class="mini" data-act="icPast" data-pid="${p.id}">前の日にした</button><button class="mini" data-act="icToday" data-pid="${p.id}">今日した</button></span></span></div>`;
+}
+// 退院見込み・転院調整（詳細の「退院・転院」。いつも出す）
+function dischargeRows(p) {
+  return `<div class="kv" data-act="setOutlook" data-pid="${p.id}"><span>退院見込み</span><span class="muted">${esc(M.OUTLOOKS[p.outlook] || '未設定')} ›</span></div>
+    <div class="kv" data-act="setTransfer" data-pid="${p.id}"><span>転院調整</span><span class="muted">${p.transferStart ? `開始 ${mdw(p.transferStart)}` : 'まだ'} ›</span></div>`;
+}
+
 // 回診・今日の採血の行。0.19.0〜 済んだ行（fin）は薄くして下へ回すので、まだの行と分けて返す。「未」の印は出さない
 // 0.20.0〜 今日の Xp も（Xp のタスクが今日あるときは出さない。そのタスクで見るので）
 function dailyRows(p) {
@@ -317,41 +328,45 @@ export const inPatientScreen = {
       ${plans.length ? `<div class="future">${plans.map((g) => `<div class="frow" data-act="tapPlanGroup" data-lp="lpPlan" data-pid="${p.id}" data-k="${esc(g.key)}" ${g.blood ? 'data-blood="1"' : ''}>予定　${esc(g.label)}　${g.dates.map((d) => (g.dates.length === 1 ? mdw(d) : md(d))).join('・')}</div>`).join('')}</div>` : ''}
       <button class="btn2" data-act="addTask" data-pid="${p.id}">＋ タスク</button>
       ${canMakeSet(p) ? `<div class="right-row"><button class="mini" data-act="makeSet" data-pid="${p.id}">今のタスクをセットにする</button></div>` : ''}
+      ${sec('家族IC・デバイス', `<button class="mini" data-act="addDevice" data-pid="${p.id}">＋ デバイス</button>`)}
+      <div class="card kvlist">${icRow(p, icText)}${devicesBlock(p, { todoPage: true })}</div>
       ${p.ending ? '' : `<button class="btn3" data-act="inEnd" data-pid="${p.id}">終わり方を選ぶ（退院・転院・転科・死亡）</button>`}
       <div class="muted small center">左右にスワイプで「詳細」へ</div>
       </div>`;
     }
+    // 0.25.0〜 よく使う欄（経過・検査値・薬・栄養・病棟・Problem List・退院・転院）はいつも上に。
+    // 酸素・培養・経過のまとめは中身があるときだけ出し、空なら下の「ほかに入れられるもの」の「＋」に。家族IC・デバイスは TODO のページへ
+    const more = [];
+    if (!p.summaryText) more.push(['経過のまとめ', 'editSummary']);
+    const hasO2 = (p.o2 || []).length > 0;
+    if (!hasO2) more.push(['酸素', 'addO2']);
+    const hasCult = (p.cultures || []).length > 0;
+    if (!hasCult) more.push(['培養', 'addCulture']);
     return `${header(whoName(p), '入院患者')}
       ${pageTabs(2)}
       <div class="ppage">
       ${miniHead(p)}
       ${summaryButton(p)}
-      ${sec('Problem List', `<button class="mini" data-act="addProblem" data-pid="${p.id}">＋ 追加</button>`)}
-      <div class="card plist">${problems || '<div class="muted small">まだありません</div>'}</div>
-      ${summaryBlock(p)}
+      ${sec('経過メモ', `<button class="mini" data-act="addNote" data-pid="${p.id}">＋ 書く</button>`)}
+      <div class="notes">${notes || '<div class="muted small">まだありません</div>'}</div>
+      ${p.summaryText ? summaryBlock(p) : ''}
       ${sec('最新の検査値')}
       ${labGrid(p)}
       <div class="grid2"><button class="btn2" data-act="openLabImport" data-pid="${p.id}">検査値を読み込む</button><button class="btn2" data-act="openGraph" data-pid="${p.id}">経過グラフ</button></div>
-      ${sec('酸素', `<button class="mini" data-act="addO2" data-pid="${p.id}">変更</button>`)}
-      <div class="card kvlist">${o2Block(p)}</div>
       ${sec('薬', `<button class="mini" data-act="addMed" data-pid="${p.id}">＋ 追加</button>`)}
       <div class="card kvlist">${medsBlock(p)}</div>
       ${sec('栄養')}
       <div class="card kvlist">${nutritionBlock(p)}</div>
-      ${sec('培養', `<button class="mini" data-act="addCulture" data-pid="${p.id}">＋ 追加</button>`)}
-      <div class="card clist">${culturesBlock(p)}</div>
-      ${sec('デバイス', `<button class="mini" data-act="addDevice" data-pid="${p.id}">＋ 追加</button>`)}
-      <div class="card kvlist">${devicesBlock(p)}</div>
       ${sec('病棟', `<button class="mini" data-act="doTransfer" data-pid="${p.id}">転棟する</button>`)}
       <div class="card kvlist">${wardBlock(p)}</div>
-      ${sec('家族IC・退院・転院')}
-      <div class="card kvlist">
-        <div class="kv kv-ic"><span>家族IC</span><span>${M.icWarn(p) ? chip(icText, 'r', 'bold') : `<span class="muted">${esc(icText)}${M.icOver(p) && M.icSnoozeUntil(p) ? `（${md(M.icSnoozeUntil(p))}まで延長）` : ''}</span>`}<span class="ic-btns">${M.icOver(p) ? `<button class="mini" data-act="icSnooze" data-pid="${p.id}">延ばす</button>` : ''}<button class="mini" data-act="icPast" data-pid="${p.id}">前の日にした</button><button class="mini" data-act="icToday" data-pid="${p.id}">今日した</button></span></span></div>
-        <div class="kv" data-act="setOutlook" data-pid="${p.id}"><span>退院見込み</span><span class="muted">${esc(M.OUTLOOKS[p.outlook] || '未設定')} ›</span></div>
-        <div class="kv" data-act="setTransfer" data-pid="${p.id}"><span>転院調整</span><span class="muted">${p.transferStart ? `開始 ${mdw(p.transferStart)}` : 'まだ'} ›</span></div>
-      </div>
-      ${sec('経過メモ', `<button class="mini" data-act="addNote" data-pid="${p.id}">＋ 書く</button>`)}
-      <div class="notes">${notes || '<div class="muted small">まだありません</div>'}</div>
+      ${sec('Problem List', `<button class="mini" data-act="addProblem" data-pid="${p.id}">＋ 追加</button>`)}
+      <div class="card plist">${problems || '<div class="muted small">まだありません</div>'}</div>
+      ${sec('退院・転院')}
+      <div class="card kvlist">${dischargeRows(p)}</div>
+      ${hasO2 ? `${sec('酸素', `<button class="mini" data-act="addO2" data-pid="${p.id}">変更</button>`)}<div class="card kvlist">${o2Block(p)}</div>` : ''}
+      ${hasCult ? `${sec('培養', `<button class="mini" data-act="addCulture" data-pid="${p.id}">＋ 追加</button>`)}<div class="card clist">${culturesBlock(p)}</div>` : ''}
+      ${more.length ? `${sec('ほかに入れられるもの')}<div class="chips-row">${more.map(([l, a]) => `<button class="pill" data-act="${a}" data-pid="${p.id}">＋ ${l}</button>`).join('')}</div>` : ''}
+      <div class="muted small center">家族IC・デバイスは「TODO」のページにあります</div>
       </div>`;
   },
   actions: {

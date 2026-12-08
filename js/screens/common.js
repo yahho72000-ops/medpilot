@@ -200,8 +200,15 @@ export function labGrid(p) {
   return `<div class="muted small right">${md(lastDate)} の値（タップで経過）</div><div class="lgrid">${cells}</div>${ccrLine(p, { detail: true })}`;
 }
 
-export function devicesBlock(p, { readonly = false } = {}) {
+// todoPage（0.25.0〜 TODO のページの「家族IC・デバイス」）：今あるものだけ。抜去したものは「▶ 抜去したもの」にたたむ
+export function devicesBlock(p, { readonly = false, todoPage = false } = {}) {
   const devs = (p.devices || []).slice().sort((a, b) => (a.removedDate ? 1 : 0) - (b.removedDate ? 1 : 0) || (a.insertedDate < b.insertedDate ? -1 : 1));
+  if (todoPage) {
+    const now = devs.filter((d) => !d.removedDate);
+    const gone = devs.filter((d) => d.removedDate);
+    const nowHtml = now.length ? devicesBlock({ ...p, devices: now }) : '<div class="kv"><span>デバイス</span><span class="muted">なし</span></div>';
+    return nowHtml + (gone.length ? `<details class="rev"><summary>抜去したもの（${gone.length}）</summary>${devicesBlock({ ...p, devices: gone })}</details>` : '');
+  }
   const rows = devs
     .map((d) => {
       const day = M.deviceDay(d);
@@ -220,7 +227,7 @@ export function devicesBlock(p, { readonly = false } = {}) {
 const SEC_ICON = [
   [/^今日のタスク|^タスク/, 'todo'], [/^入院の手続き|の準備|^死亡時/, 'clipboard'], [/^Problem List/, 'list'], [/^経過/, 'note'],
   [/検査値|検査・説明/, 'flask'], [/^薬/, 'pill'], [/^培養/, 'germ'], [/^デバイス/, 'tube'], [/^栄養/, 'meal'], [/^酸素/, 'lungs'],
-  [/^プロフィール/, 'person'], [/^病棟/, 'building'], [/^家族IC/, 'chat'], [/^終わり方/, 'history'],
+  [/^プロフィール/, 'person'], [/^病棟/, 'building'], [/^家族IC/, 'chat'], [/^終わり方|^退院/, 'history'], [/^ほかに入れられる/, 'plus'],
 ];
 export const sec = (title, right = '') => {
   const hit = isNeo() ? SEC_ICON.find(([re]) => re.test(title)) : null;

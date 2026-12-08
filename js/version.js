@@ -6,10 +6,18 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.24.1';
+export const APP_VERSION = '0.25.0';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.25.0',
+    items: [
+      '家族IC・デバイスを患者の「TODO」のページに移しました（「＋ タスク」の下）',
+      '「詳細」は、経過メモ・検査値・薬・栄養・病棟・Problem List・退院・転院をいつも上に',
+      '酸素・培養・経過のまとめは、入っているときだけ出ます。空のときは下の「＋」から入れます',
+    ],
+  },
   {
     v: '0.24.1',
     items: [
