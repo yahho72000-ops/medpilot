@@ -6,7 +6,19 @@ let sheetResolve = null;
 let toastTimer = null;
 let toastUndo = null;
 
+// ロック中は小窓を出さない・お知らせに「元に戻す」を付けない（0.26.1〜）
+// ロックの前から待っていた処理が、ロック画面の上に小窓やボタンを出さないように
+let locked = false;
+export function setLocked(v) {
+  locked = !!v;
+  if (!locked) return;
+  closeSheet(null);
+  clearToast();
+}
+export const isLocked = () => locked;
+
 export function sheet(html, { onClose } = {}) {
+  if (locked) return;
   closeSheet(null);
   const layer = $('#sheet-layer');
   layer.innerHTML = `<div class="backdrop" data-act="sheetBackdrop"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
@@ -34,6 +46,7 @@ export const sheetOpen = () => !!$('#sheet-layer .sheet');
 
 // 選択肢から選ぶ（options: [{v, label, tone}]）。閉じたら null
 export function choose(title, text, options) {
+  if (locked) return Promise.resolve(null);
   return new Promise((resolve) => {
     const btns = options
       .map((o) => `<button class="${o.tone || 'btn2'}" data-act="sheetChoose" data-v="${esc(o.v)}">${esc(o.label)}</button>`)
@@ -45,6 +58,7 @@ export function choose(title, text, options) {
 
 // 文字を入力してもらう。閉じたら null
 export function promptText({ title, label = '', value = '', placeholder = '', multiline = false, suggestions = [], inputmode = '', note = '' }) {
+  if (locked) return Promise.resolve(null);
   return new Promise((resolve) => {
     const field = multiline
       ? `<textarea id="sheet-input" rows="4" placeholder="${esc(placeholder)}">${esc(value)}</textarea>`
@@ -59,6 +73,7 @@ export function promptText({ title, label = '', value = '', placeholder = '', mu
 
 // 自由な中身のシート。決定ボタンから resolveSheet(value) を呼ぶ
 export function custom(html, opts) {
+  if (locked) return Promise.resolve(null);
   return new Promise((resolve) => {
     sheet(html, opts);
     sheetResolve = resolve;
@@ -66,8 +81,17 @@ export function custom(html, opts) {
 }
 export const resolveSheet = (v) => closeSheet(v);
 
+// 出ているお知らせを消す（「元に戻す」も押せなくする）。ロックするときに使う
+export function clearToast() {
+  clearTimeout(toastTimer);
+  toastUndo = null;
+  const layer = $('#toast-layer');
+  if (layer) layer.innerHTML = '';
+}
+
 export function toast(msg, undo, label = '元に戻す') {
   const layer = $('#toast-layer');
+  if (locked) undo = null;
   toastUndo = undo || null;
   layer.innerHTML = `<div class="toast" role="status"><span>${esc(msg)}</span>${undo ? `<button data-act="toastUndo">${esc(label)}</button>` : ''}</div>`;
   clearTimeout(toastTimer);

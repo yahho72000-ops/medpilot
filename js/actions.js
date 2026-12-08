@@ -2,12 +2,13 @@
 
 import { esc, ymd, addDays, md, mdw, dayKey, uuid, $, $$ } from './util.js';
 import { calendarHtml, calSelected, toggleCalDay } from './calendar.js';
-import { state, findPatient, savePatient, removePatient, saveMeta, remember, wipeIds } from './store.js';
+import { state, findPatient, savePatient, removePatient, saveMeta, remember } from './store.js';
 import * as M from './model.js';
 import * as ui from './ui.js';
 import { go, back, backTo, render, current, actionFor } from './router.js';
 import * as K from './meds.js';
-import { openPrivate, decryptId, encryptId } from './crypto.js';
+import { decryptId, encryptId } from './crypto.js';
+import { checkPass } from './secure.js';
 import { historyOf } from './labs.js';
 import * as N from './notify.js';
 
@@ -605,7 +606,7 @@ export async function snoozeSheet(title, sub = '選んだ日に、また TODO �
   const base = ymd();
   const opts = M.SNOOZE_DAYS.map((n, i) => ({ v: addDays(base, n), label: `${n}日延ばす（${mdw(addDays(base, n))}）`, tone: i === 0 ? 'btn' : 'btn2' }));
   opts.push({ v: '__cal', label: 'カレンダーで日を選ぶ', tone: 'btn3' });
-  const v = await ui.choose(`${esc(title)}：延ばす`, esc(sub), opts);
+  const v = await ui.choose(`${title}：延ばす`, esc(sub), opts);
   if (!v) return null;
   if (v !== '__cal') return v;
   const d = await ui.custom(`<div class="sheet-title">${esc(title)}：いつに延ばす？</div>
@@ -810,10 +811,23 @@ function groupFor(p) {
 
 // ---- ID を表示（郵便ポスト方式） ----
 let revealTimer = null;
+let revealBusy = false;
+// ID を出しておく時間。残りは「消える時刻」から数える（0.26.1〜。前は1秒ごとに数を減らしていたので、
+// アプリを裏に回すと数が止まり、戻ったときにまだ ID が出ていた）
+export const REVEAL_MS = 30000;
+// 残りの秒数。過ぎていれば 0。時計が戻って残りが 30 秒より長くなったときも 0（消す）
+export function revealLeft(until, now = Date.now()) {
+  const ms = until - now;
+  return ms > 0 && ms <= REVEAL_MS ? Math.ceil(ms / 1000) : 0;
+}
+// 出している ID を消す（アプリを離れるとき・ロックするとき）
+export function hideReveal() {
+  if (revealTimer) ui.closeSheet();
+}
 
 export async function showIdSheet(p) {
   if (!p.encId) {
-    const v = await ui.choose(`${esc(p.code)} の ID は入っていません`, '今入れますか？', [{ v: 'now', label: '今入れる', tone: 'btn' }]);
+    const v = await ui.choose(`${p.code} の ID は入っていません`, '今入れますか？', [{ v: 'now', label: '今入れる', tone: 'btn' }]);
     if (v === 'now') await idSheet(p);
     return;
   }
@@ -1965,35 +1979,40 @@ export const patientActions = {
     if (!inp || !p) return;
     const pass = inp.value;
     if (!pass) { err.textContent = '合言葉を入れてください'; return; }
+    // 確かめている間の2度押しで、間違いを2回に数えない
+    if (revealBusy) return;
+    revealBusy = true;
     err.textContent = '確認しています…';
-    const sec = state.meta.security;
-    let id;
-    try {
-      const key = await openPrivate(state.meta.idKeys, pass);
-      id = await decryptId(key, p.encId);
-    } catch (e) {
-      inp.value = '';
-      sec.passFails = (sec.passFails || 0) + 1;
-      await saveMeta('security');
-      if (sec.passFails >= 5) {
-        await wipeIds();
+    let r;
+    // 数え方は secure.js の checkPass（5回間違えたら ID を全部消す）
+    try { r = await checkPass(pass); } finally { revealBusy = false; }
+    inp.value = '';
+    if (!r.ok) {
+      if (r.wiped) {
         ui.closeSheet();
-        ui.toast('合言葉を5回間違えたため、保存した ID をすべて消しました');
+        ui.toast(r.msg);
         render();
         return;
       }
-      err.textContent = `合言葉が違います（あと ${5 - sec.passFails} 回間違えると ID がすべて消えます）`;
+      err.textContent = r.msg;
       return;
     }
-    sec.passFails = 0;
-    await saveMeta('security');
-    inp.value = '';
+    // 合言葉は合っているのに取り出せないとき（別の合言葉のころに入れた ID など）は、間違いに数えない（0.26.1〜）
+    let id;
+    try {
+      id = await decryptId(r.key, p.encId);
+    } catch (e) {
+      err.textContent = 'この ID は取り出せませんでした（今の合言葉で入れたものではありません）。「編集」から入れ直してください';
+      return;
+    }
+    // 待っている間に小窓が閉じていたら（ロックなど）、出さない
+    if (!out.isConnected) return;
     err.textContent = '';
-    let left = 30;
-    out.innerHTML = `<div class="idbox"><div class="muted small">ID</div><div class="idnum">${esc(id.slice(0, 4))} ${esc(id.slice(4))}</div></div><div class="warn-a right" id="reveal-timer">あと ${left} 秒で消えます</div>`;
+    const until = Date.now() + REVEAL_MS;
+    out.innerHTML = `<div class="idbox"><div class="muted small">ID</div><div class="idnum">${esc(id.slice(0, 4))} ${esc(id.slice(4))}</div></div><div class="warn-a right" id="reveal-timer">あと ${revealLeft(until)} 秒で消えます</div>`;
     clearInterval(revealTimer);
     revealTimer = setInterval(() => {
-      left -= 1;
+      const left = revealLeft(until);
       const tm = $('#reveal-timer');
       if (left <= 0 || !tm) {
         clearInterval(revealTimer);

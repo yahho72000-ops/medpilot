@@ -1,9 +1,9 @@
 // MedPilot の起動、画面の登録、タップ・長押しの受け付け、自動ロック
 
-import { state, init, onPatientsChanged, lockMinutes, lockDue, openUntil, stillOpen } from './store.js';
+import { state, init, saveMeta, onPatientsChanged, lockMinutes, lockDue, openUntil, stillOpen, clockJumpedBack } from './store.js';
 import { register, go, back, actionFor, current, getStack, onRender } from './router.js';
 import * as ui from './ui.js';
-import { patientActions } from './actions.js';
+import { patientActions, hideReveal } from './actions.js';
 import { menuScreen } from './screens/menu.js';
 import { erListScreen, erPatientScreen, registerScreen } from './screens/er.js';
 import { inListScreen, inPatientScreen } from './screens/inpatient.js';
@@ -207,16 +207,41 @@ document.addEventListener('keydown', (e) => {
 
 // ---- 自動ロックと、切り替え時に画面を隠す ----
 // 0.22.0〜 開けてから1時間（設定で変えられる）はロックしない
+// 0.26.1〜 iPhone の時計を戻されたら、開いたままの時間の中でもロックする（store.js の clockBack・clockJumpedBack）
+let tick = { wall: Date.now(), mono: performance.now() };
 function needLock() {
-  return lockDue({ now: Date.now(), unlocked: state.unlocked, lastActive: state.lastActive, until: openUntil(), lockMs: lockAfterMs() });
+  const now = { wall: Date.now(), mono: performance.now() };
+  const jumped = clockJumpedBack({ wall: now.wall, wall0: tick.wall, mono: now.mono, mono0: tick.mono });
+  tick = now;
+  if (!state.unlocked) return false;
+  const sec = state.meta.security || {};
+  return jumped || lockDue({ now: now.wall, unlocked: true, lastActive: state.lastActive, until: openUntil(), lockMs: lockAfterMs(), seenAt: sec.seenAt || 0 });
+}
+// 開いている間、最後に見た時刻を覚えておく（1分ごと。アプリを離れるときは必ず）
+let seenSavedAt = 0;
+function rememberSeen(force = false) {
+  const sec = state.meta.security;
+  if (!state.unlocked || !sec || !sec.pin) return;
+  const now = Date.now();
+  if (!force && Math.abs(now - seenSavedAt) < 60000) return;
+  seenSavedAt = now;
+  sec.seenAt = Math.max(sec.seenAt || 0, now);
+  saveMeta('security').catch(() => {});
 }
 // 開いたまま決めた時間さわらなかったときは、Face ID を自動では出さない（戻ってきてボタンを押す）
 setInterval(() => {
   if (needLock()) lock({ auto: false });
+  else rememberSeen();
 }, 10000);
+// アプリを離れるとき：画面を隠す・出している ID を消す（0.26.1〜。戻ったときに ID が出たままにならないように）
+function leaving() {
+  document.body.classList.add('private');
+  hideReveal();
+  rememberSeen(true);
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    document.body.classList.add('private');
+    leaving();
     changedNow();
   } else {
     if (needLock()) lock();
@@ -224,7 +249,7 @@ document.addEventListener('visibilitychange', () => {
     flush();
   }
 });
-window.addEventListener('pagehide', () => document.body.classList.add('private'));
+window.addEventListener('pagehide', leaving);
 window.addEventListener('pageshow', () => {
   if (needLock()) lock();
   document.body.classList.remove('private');
@@ -250,7 +275,10 @@ async function boot() {
   try {
     await init();
   } catch (e) {
-    document.getElementById('app').innerHTML = `<div class="empty">データベースを開けませんでした：${e.message}</div>`;
+    const box = document.createElement('div');
+    box.className = 'empty';
+    box.textContent = `データベースを開けませんでした：${e.message}`;
+    document.getElementById('app').replaceChildren(box);
     return;
   }
   applyLook();
@@ -263,11 +291,22 @@ async function boot() {
   if (!state.meta.security.pin) go('setup', { step: 'welcome' }, { reset: true });
   // 開けてから1時間以内なら、iPhone がアプリを終わらせていても PIN・Face ID なしで開く（0.22.0〜）
   else if (stillOpen()) resumeOpen();
-  else go('lock', {}, { reset: true });
+  else {
+    // 開いたままの時間は、ここで終わり（時間が過ぎた・時計が戻されていた）。あとで時計を合わせ直しても、PIN か Face ID がいる
+    if (state.meta.security.openedAt) {
+      state.meta.security.openedAt = 0;
+      saveMeta('security').catch(() => {});
+    }
+    ui.setLocked(true);
+    go('lock', {}, { reset: true });
+  }
   registerSW();
 }
 
-boot();
+// ほかのページの中（枠）では動かさない（0.26.1〜）。上に別の絵を重ねて、だまして押させる手口を防ぐ
+const framed = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
+if (framed) document.getElementById('app').textContent = 'MedPilot は、ほかのページの中では開けません。';
+else boot();
 
 // 開発中の確認用（手元のサーバーで開いたときだけ）
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__medpilot = { state, current };

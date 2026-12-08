@@ -6,10 +6,19 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.26.0';
+export const APP_VERSION = '0.26.1';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.26.1',
+    items: [
+      '安全のための直し。合言葉と PIN は、どの画面で間違えても数えます（設定の中で PIN を3回間違えるとロック）',
+      'iPhone の時計を戻しても「開いたまま」は延びません。表示した ID は、アプリを離れるとすぐ消えます',
+      'ロックしたとき、出ていたお知らせ（元に戻す）も消します',
+      '新しく決めるとき、同じ数字・順番の PIN と、数字だけの合言葉は使えません（今のものはそのまま使えます）',
+    ],
+  },
   {
     v: '0.26.0',
     items: [

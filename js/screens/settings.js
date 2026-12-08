@@ -7,7 +7,9 @@ import { go, render, current, getStack } from '../router.js';
 import { header, sec, isNeo } from './common.js';
 import { icon } from '../icons.js';
 import { TEMPLATES } from './summary.js';
-import { changePass, createIdKeys, verifyPin } from '../crypto.js';
+import { changePass, createIdKeys, weakPass } from '../crypto.js';
+import { checkPass } from '../secure.js';
+import { pinInApp } from './lock.js';
 import { platformAvailable, createPasskey, randomB64u } from '../passkey.js';
 import { seedDemo } from '../demo.js';
 import * as ui from '../ui.js';
@@ -19,6 +21,9 @@ import { TASK_NAME_NOTE } from '../actions.js';
 
 export { APP_VERSION } from '../version.js';
 import { APP_VERSION, WHATS_NEW, showNotes } from '../version.js';
+
+// 合言葉を確かめている間（2度押しで、間違いを2回に数えないように）
+let passBusy = false;
 
 const seg = (act, cur, opts, key = '') =>
   `<div class="seg">${opts.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-act="${act}" data-v="${v}"${key ? ` data-k="${key}"` : ''}>${l}</button>`).join('')}</div>`;
@@ -202,7 +207,12 @@ export const settingsScreen = {
         <div class="err" id="fid-err"></div>
         <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="fidPinOk">次へ</button></div>`);
       if (!pin) return;
-      if (!(await verifyPin(pin, sec.pin))) return ui.toast('PIN が違います');
+      // 0.26.1〜 ここでも間違いを数える（3回でロック）。前は数えていなかったので、何回でも試せた
+      const pr = await pinInApp(pin);
+      if (!pr.ok) {
+        if (pr.msg) ui.toast(pr.msg);
+        return;
+      }
       sec.passkeyUser = sec.passkeyUser || randomB64u(16);
       await saveMeta('security');
       // iPhone は「押した直後」でないと Face ID の画面を出さないので、もう1回押してもらう
@@ -236,7 +246,7 @@ export const settingsScreen = {
       const has = !!state.meta.idKeys;
       const r = await ui.custom(`<div class="sheet-title">${has ? '合言葉を変える' : '合言葉を設定する'}</div>
         ${has ? '<label class="lbl" for="pp-old">今の合言葉</label><input id="pp-old" type="password" autocomplete="off">' : ''}
-        <label class="lbl" for="pp-new">新しい合言葉（10文字以上）</label><input id="pp-new" type="password" autocomplete="off">
+        <label class="lbl" for="pp-new">新しい合言葉（10文字以上。数字だけは使えません）</label><input id="pp-new" type="password" autocomplete="off">
         <label class="lbl" for="pp-new2">もう一度</label><input id="pp-new2" type="password" autocomplete="off">
         <div class="warn-a small">忘れると、保存した ID は誰も取り出せなくなります。</div>
         <div class="err" id="pp-err"></div>
@@ -247,17 +257,38 @@ export const settingsScreen = {
       const err = $('#pp-err');
       const nw = $('#pp-new').value;
       if (nw.length < 10) return void (err.textContent = '10文字以上にしてください');
+      if (weakPass(nw)) return void (err.textContent = weakPass(nw));
       if (nw !== $('#pp-new2').value) return void (err.textContent = '2回入れた合言葉が一致しません');
+      const has = !!state.meta.idKeys;
+      const old = has ? $('#pp-old').value : '';
+      if (has && !old) return void (err.textContent = '今の合言葉を入れてください');
+      if (passBusy) return;
+      passBusy = true;
       err.textContent = '処理しています…';
       try {
-        if (state.meta.idKeys) {
-          state.meta.idKeys = await changePass(state.meta.idKeys, $('#pp-old').value, nw);
+        if (has) {
+          // 0.26.1〜 今の合言葉の間違いも数える（5回で ID を消す）。前は数えていなかったので、ここから何回でも試せた
+          const r = await checkPass(old);
+          if (!r.ok) {
+            if ($('#pp-old')) $('#pp-old').value = '';
+            if (r.wiped) {
+              ui.closeSheet();
+              ui.toast(r.msg);
+              render();
+              return;
+            }
+            err.textContent = r.msg;
+            return;
+          }
+          state.meta.idKeys = await changePass(state.meta.idKeys, old, nw);
         } else {
           state.meta.idKeys = await createIdKeys(nw);
         }
       } catch (e) {
-        err.textContent = '今の合言葉が違います';
+        err.textContent = `変えられませんでした：${(e && e.message) || e}`;
         return;
+      } finally {
+        passBusy = false;
       }
       await saveMeta('idKeys');
       ui.resolveSheet(true);

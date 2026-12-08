@@ -1,7 +1,7 @@
 // オフラインでも動くように、アプリ本体を iPhone に保存しておく仕組み
 // アプリを更新したら VERSION を上げる（開いたときに自動で入れ替わる）
 
-const VERSION = 'medpilot-0.26.0';
+const VERSION = 'medpilot-0.26.1';
 const FILES = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const FILES = [
   './js/util.js',
   './js/db.js',
   './js/crypto.js',
+  './js/secure.js',
   './js/store.js',
   './js/model.js',
   './js/labs.js',

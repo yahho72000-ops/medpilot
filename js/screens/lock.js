@@ -1,11 +1,12 @@
 // はじめての設定（PIN・合言葉）、ロック画面、PIN の変更
 
 import { esc, $ } from '../util.js';
-import { state, saveMeta, wipeAll } from '../store.js';
-import { go, render, getStack, setStack, current } from '../router.js';
-import { hashPin, verifyPin, createIdKeys } from '../crypto.js';
+import { state, saveMeta } from '../store.js';
+import { go, back, render, getStack, setStack, current } from '../router.js';
+import { hashPin, createIdKeys, weakPin, weakPass } from '../crypto.js';
+import { checkPin, PIN_MAX } from '../secure.js';
 import * as ui from '../ui.js';
-import { scheduleMorning, flush, cancelEverything } from '../notify.js';
+import { scheduleMorning, flush } from '../notify.js';
 import { passkeySupported, checkPasskey } from '../passkey.js';
 import { isNeo } from './common.js';
 import { logo } from '../icons.js';
@@ -30,9 +31,10 @@ function dots() {
   return s + '</div>';
 }
 
-function pinPage(title, sub, extra = '') {
+// after：キーの下に足すもの（PIN を変えるときの「やめる」）
+function pinPage(title, sub, extra = '', after = '') {
   const brand = isNeo() ? logo({ big: true }) : '<div class="brand big-brand">MedPilot</div>';
-  return `<div class="pinpage">${brand}${extra}<div class="pin-title">${esc(title)}</div>${sub ? `<div class="muted small center">${esc(sub)}</div>` : ''}${dots()}<div class="err center">${esc(msg)}</div>${keypad()}</div>`;
+  return `<div class="pinpage">${brand}${extra}<div class="pin-title">${esc(title)}</div>${sub ? `<div class="muted small center">${esc(sub)}</div>` : ''}${dots()}<div class="err center">${esc(msg)}</div>${keypad()}${after}</div>`;
 }
 
 // ---- Face ID で開く（0.12.0〜） ----
@@ -65,7 +67,8 @@ async function tryFace(auto) {
   render();
 }
 
-export function lock({ auto = true } = {}) {
+// note：ロック画面に出すひとこと（設定の中で PIN を間違えてロックしたとき）
+export function lock({ auto = true, note = '' } = {}) {
   if (!state.unlocked && getStack().length && getStack()[getStack().length - 1].name === 'lock') return;
   state.unlocked = false;
   // 開いたままの時間（0.22.0〜）は、ロックしたら終わり（「今すぐロック」のあとは、また PIN か Face ID）
@@ -77,8 +80,9 @@ export function lock({ auto = true } = {}) {
   const st = getStack();
   savedStack = st.length && st[st.length - 1].name !== 'lock' && st[st.length - 1].name !== 'setup' ? st : savedStack;
   buf = '';
-  msg = '';
-  ui.closeSheet();
+  msg = note;
+  // 開いていた小窓と、出ていたお知らせ（「元に戻す」）を消す。ロック中は新しく出させない（0.26.1〜）
+  ui.setLocked(true);
   go('lock', {}, { reset: true });
 }
 
@@ -86,8 +90,11 @@ export function lock({ auto = true } = {}) {
 function unlock({ fresh = true } = {}) {
   state.unlocked = true;
   state.lastActive = Date.now();
+  ui.setLocked(false);
   if (fresh) {
+    // seenAt：開いている間に最後に見た時刻（時計を戻されたかを見る。0.26.1〜）。開けたときに今の時刻から数え直す
     state.meta.security.openedAt = Date.now();
+    state.meta.security.seenAt = Date.now();
     saveMeta('security').catch(() => {});
   }
   const s = savedStack;
@@ -105,11 +112,29 @@ export function resumeOpen() {
   unlock({ fresh: false });
 }
 
+// ---- 設定の中で PIN を確かめる（PIN の変更・Face ID の登録。0.26.1〜） ----
+// ロック画面と同じ数に数える。3回間違えたら、その場でロックする（開いたままの時間も終わる）。
+// ここでは全部消すところまで行かない（開けられる人が、うっかりで全部消さないように）。続きはロック画面の決まり（合わせて10回）
+export const PIN_IN_APP = 3;
+// env はテスト用（保存・ロックを差し替える）。ふだんは渡さない
+export async function pinInApp(pin, env = {}) {
+  const sec = env.sec || state.meta.security;
+  const r = await checkPin(pin, env);
+  if (r.ok) return { ok: true, locked: false, msg: '' };
+  if (r.wiped) return { ok: false, locked: true, msg: '' };
+  const fails = sec.pinFails || 0;
+  if (fails >= PIN_IN_APP) {
+    (env.lock || lock)({ auto: false, note: `PIN を${PIN_IN_APP}回間違えたのでロックしました` });
+    return { ok: false, locked: true, msg: '' };
+  }
+  return { ok: false, locked: false, msg: `PIN が違います（あと ${PIN_IN_APP - fails} 回間違えるとロックします）` };
+}
+
 // ---- ロック画面 ----
 export const lockScreen = {
   render() {
     const fails = state.meta.security.pinFails || 0;
-    const sub = fails ? `あと ${10 - fails} 回間違えると、すべてのデータが消えます` : '';
+    const sub = fails ? `あと ${PIN_MAX - fails} 回間違えると、すべてのデータが消えます` : '';
     const face = faceOn() ? '<button class="btn faceid" data-act="faceUnlock">Face ID で開く</button>' : '';
     return pinPage(face ? 'または PIN を入力' : 'PIN を入力', sub, face);
   },
@@ -127,22 +152,15 @@ export const lockScreen = {
       if (busy) return;
       if (!press(ds.k)) return;
       busy = true;
-      const sec = state.meta.security;
-      const ok = await verifyPin(buf, sec.pin);
+      const pin = buf;
       buf = '';
-      busy = false;
-      if (ok) {
-        sec.pinFails = 0;
-        await saveMeta('security');
+      let r;
+      // 数え方は secure.js の checkPin（10回間違えたら全部消す）
+      try { r = await checkPin(pin); } finally { busy = false; }
+      if (r.wiped) return;
+      if (r.ok) {
         msg = '';
         unlock();
-        return;
-      }
-      sec.pinFails = (sec.pinFails || 0) + 1;
-      await saveMeta('security');
-      if (sec.pinFails >= 10) {
-        await cancelEverything();
-        await wipeAll();
         return;
       }
       msg = 'PIN が違います';
@@ -184,14 +202,16 @@ export const setupScreen = {
         </div>
         <button class="btn" data-act="setupNext" data-to="pin1">はじめる</button></div>`;
     }
-    if (step === 'oldpin') return pinPage('今の PIN を入力', '');
-    if (step === 'pin1') return pinPage(mode === 'change' ? '新しい PIN を入力' : 'PIN を決める（6桁）', '');
-    if (step === 'pin2') return pinPage('もう一度入力', '');
+    // PIN を変えるとき（設定から）は、途中でやめられる（0.26.1〜。間違いを数えるようにしたので、出口を作る）
+    const quit = mode === 'change' ? '<button class="btn3" data-act="cancelPin">やめる</button>' : '';
+    if (step === 'oldpin') return pinPage('今の PIN を入力', '', '', quit);
+    if (step === 'pin1') return pinPage(mode === 'change' ? '新しい PIN を入力' : 'PIN を決める（6桁）', '', '', quit);
+    if (step === 'pin2') return pinPage('もう一度入力', '', '', quit);
     if (step === 'pass') {
       return `<div class="pinpage welcome"><div class="brand big-brand">MedPilot</div>
         <div class="pin-title">合言葉を決める</div>
         <div class="card stack">
-          <label class="lbl" for="pass1">合言葉（10文字以上）</label><input id="pass1" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <label class="lbl" for="pass1">合言葉（10文字以上。数字だけは使えません）</label><input id="pass1" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
           <label class="lbl" for="pass2">もう一度</label><input id="pass2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
           <div class="warn-a small">忘れると、保存した ID は誰も（作った人も）取り出せません。PIN とは別のものにしてください。</div>
           <div class="err" id="pass-err"></div>
@@ -208,6 +228,14 @@ export const setupScreen = {
       msg = '';
       go('setup', { step: ds.to, mode: 'setup' }, { replace: true });
     },
+    // PIN を変えるのをやめて、設定に戻る（PIN は変わらない）
+    cancelPin() {
+      if (busy || current().params.mode !== 'change') return;
+      buf = '';
+      firstPin = '';
+      msg = '';
+      back();
+    },
     async key(ds) {
       if (busy) return;
       const { step, mode } = current().params;
@@ -216,13 +244,21 @@ export const setupScreen = {
       buf = '';
       if (step === 'oldpin') {
         busy = true;
-        const ok = await verifyPin(pin, state.meta.security.pin);
-        busy = false;
-        if (!ok) { msg = 'PIN が違います'; render(); return; }
+        let r;
+        // 0.26.1〜 ここでも間違いを数える（3回でロック）。前は数えていなかったので、何回でも試せた
+        try { r = await pinInApp(pin); } finally { busy = false; }
+        if (r.locked) return;
+        if (!r.ok) { msg = r.msg; render(); return; }
         go('setup', { step: 'pin1', mode }, { replace: true });
         return;
       }
       if (step === 'pin1') {
+        // 0.26.1〜 破られやすい PIN は断る（新しく決めるときだけ）
+        if (weakPin(pin)) {
+          msg = '同じ数字だけ・順番・くり返しの PIN は使えません';
+          render();
+          return;
+        }
         firstPin = pin;
         go('setup', { step: 'pin2', mode }, { replace: true });
         return;
@@ -242,7 +278,7 @@ export const setupScreen = {
         firstPin = '';
         if (mode === 'change') {
           ui.toast('PIN を変えました');
-          go('settings', {}, { replace: true });
+          back();
           return;
         }
         state.unlocked = true;
@@ -254,6 +290,7 @@ export const setupScreen = {
       const p2 = $('#pass2').value;
       const err = $('#pass-err');
       if (p1.length < 10) return void (err.textContent = '10文字以上にしてください');
+      if (weakPass(p1)) return void (err.textContent = weakPass(p1));
       if (p1 !== p2) return void (err.textContent = '2回入れた合言葉が一致しません');
       el.disabled = true;
       err.textContent = '鍵を作っています（数秒かかります）…';

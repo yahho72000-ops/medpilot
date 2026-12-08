@@ -4,9 +4,10 @@
 // 入れないもの：PIN、デモの患者、通知の送り待ち
 
 import { esc, ymd, md, $ } from './util.js';
-import { state, saveMeta, wipeIds } from './store.js';
+import { state, saveMeta } from './store.js';
 import { getAll, replaceAll } from './db.js';
-import { openPrivate, encryptWithPass, decryptWithPass } from './crypto.js';
+import { encryptWithPass, decryptWithPass, iterOk } from './crypto.js';
+import { checkPass } from './secure.js';
 import * as ui from './ui.js';
 import { render } from './router.js';
 import { cancelEverything } from './notify.js';
@@ -32,11 +33,35 @@ export async function openBackup(text, pass) {
   let box;
   try { box = JSON.parse(text); } catch (e) { throw new Error('MedPilot のバックアップファイルではありません'); }
   if (!box || box.format !== FORMAT || !box.data) throw new Error('MedPilot のバックアップファイルではありません');
+  // 0.26.1〜 ファイルに書いてある「鍵を作る回数」が変な数なら開かない（極端に大きいと iPhone が固まる）
+  if (typeof box.data !== 'string' || typeof box.salt !== 'string' || typeof box.iv !== 'string' || !iterOk(box.iter)) throw new Error('MedPilot のバックアップファイルではありません');
   let plain;
   try { plain = await decryptWithPass(box, pass); } catch (e) { throw new Error('合言葉が違います（またはファイルが壊れています）'); }
-  const payload = JSON.parse(plain);
-  if (!payload || !Array.isArray(payload.patients) || !payload.meta || !payload.meta.idKeys) throw new Error('バックアップの中身が読めませんでした');
-  return payload;
+  let payload;
+  try { payload = JSON.parse(plain); } catch (e) { throw new Error('バックアップの中身が読めませんでした'); }
+  return cleanPayload(payload);
+}
+
+// 戻す前に中身を確かめて、決めたものだけ取り出す（0.26.1〜）
+// ・設定などは、書き出すときと同じ名前（META_IN）のものだけ。知らない名前のものは入れない
+// ・患者は、番号（id）が英数字と - _ だけのもの（画面の部品の名前に使うので、記号が混じったものは入れない）
+// ・通知の受け取り先は、このアプリが作る形のものだけ（違えば空にして、作り直してもらう）
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const TOPIC_RE = /^medpilot-[A-Za-z0-9]{22}$/;
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+export function cleanPayload(payload) {
+  const bad = () => new Error('バックアップの中身が読めませんでした');
+  if (!isObj(payload) || !Array.isArray(payload.patients) || !isObj(payload.meta) || !isObj(payload.meta.idKeys)) throw bad();
+  for (const p of payload.patients) {
+    if (!isObj(p) || typeof p.id !== 'string' || !SAFE_ID.test(p.id)) throw bad();
+  }
+  const meta = {};
+  for (const k of META_IN) if (payload.meta[k] !== undefined && payload.meta[k] !== null) meta[k] = payload.meta[k];
+  if (meta.settings !== undefined && !isObj(meta.settings)) throw bad();
+  const n = meta.settings && meta.settings.notify;
+  if (isObj(n) && n.topic && !(typeof n.topic === 'string' && TOPIC_RE.test(n.topic))) n.topic = '';
+  const createdAt = Number.isFinite(payload.createdAt) ? payload.createdAt : Date.now();
+  return { v: payload.v, app: typeof payload.app === 'string' ? payload.app : '', createdAt, meta, patients: payload.patients };
 }
 
 export const backupDays = (now = Date.now()) => {
@@ -59,23 +84,13 @@ async function exportFlow() {
     <div class="err" id="bk-err"></div>
     <div class="grid2"><button class="btn3" data-act="sheetCancel">やめる</button><button class="btn" data-act="backupPassOk">次へ</button></div>`);
   if (!pass) return;
-  const sec = state.meta.security;
-  try {
-    await openPrivate(state.meta.idKeys, pass);
-  } catch (e) {
-    sec.passFails = (sec.passFails || 0) + 1;
-    await saveMeta('security');
-    if (sec.passFails >= 5) {
-      await wipeIds();
-      ui.toast('合言葉を5回間違えたため、保存した ID をすべて消しました');
-      render();
-      return;
-    }
-    ui.toast(`合言葉が違います（あと ${5 - sec.passFails} 回間違えると ID がすべて消えます）`);
+  // 数え方は secure.js の checkPass（5回間違えたら ID を全部消す）
+  const r = await checkPass(pass);
+  if (!r.ok) {
+    ui.toast(r.msg);
+    if (r.wiped) render();
     return;
   }
-  sec.passFails = 0;
-  await saveMeta('security');
   ui.sheet('<div class="sheet-title">バックアップを作っています…</div><div class="muted small">数秒かかります。</div>');
   const patients = await getAll(state.mainDb, 'patients');
   const { APP_VERSION } = await import('./screens/settings.js');
@@ -155,6 +170,7 @@ async function restoreFlow() {
   const newTopic = payload.meta.settings && payload.meta.settings.notify && payload.meta.settings.notify.topic;
   if (oldTopic && oldTopic !== newTopic) await cancelEverything();
   const settings = { ...(payload.meta.settings || {}), demo: false };
+  // payload.meta は openBackup（cleanPayload）で、決めた名前のものだけになっている。PIN などは今のものを使う
   const meta = { ...payload.meta, settings, notifyQueue: [], notifyState: { morning: {} }, backupInfo: { lastAt: payload.createdAt }, security: { ...state.meta.security, passFails: 0 } };
   await replaceAll(state.mainDb, { patients: payload.patients, meta });
   ui.closeSheet();

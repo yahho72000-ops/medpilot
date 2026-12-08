@@ -18,6 +18,32 @@ export const randBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
 const PIN_ITER = 150000;
 const PASS_ITER = 600000;
 
+// 鍵を作るときの回数は、ファイルやデータに書いてある数をそのまま信じない（0.26.1〜）
+// 極端に大きいと iPhone が固まり、極端に小さいと合言葉を簡単に試せる鍵になる
+const ITER_MIN = 100000;
+const ITER_MAX = 5000000;
+export const iterOk = (n) => n === undefined || n === null || (Number.isInteger(n) && n >= ITER_MIN && n <= ITER_MAX);
+function safeIter(n) {
+  if (!iterOk(n)) throw new Error('bad iter');
+  return n || PASS_ITER;
+}
+
+// ---- 破られやすい PIN・合言葉（新しく決めるときだけ断る。0.26.1〜） ----
+// PIN：同じ数字だけ（000000）・順番（123456・654321）・くり返し（121212・123123）
+export function weakPin(pin) {
+  const s = String(pin || '');
+  if (/^(\d)\1+$/.test(s)) return true;
+  if (/^(\d\d)\1+$/.test(s) || /^(\d\d\d)\1+$/.test(s)) return true;
+  return '01234567890123456789'.includes(s) || '98765432109876543210'.includes(s);
+}
+// 合言葉：使えない理由（使えるなら ''）。数字だけは、ファイルを持ち出されたときに総当たりで破られやすい
+export function weakPass(pass) {
+  const s = String(pass || '').normalize('NFKC');
+  if (/^(.)\1*$/u.test(s)) return '同じ文字だけの合言葉は使えません';
+  if (/^\d+$/.test(s)) return '数字だけの合言葉は使えません。文字も混ぜてください';
+  return '';
+}
+
 async function pbkdf2Bits(secret, salt, iterations) {
   const base = await crypto.subtle.importKey('raw', te.encode(secret), 'PBKDF2', false, ['deriveBits']);
   return crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, 256);
@@ -58,7 +84,7 @@ async function wrapPrivate(pkcs8, pass) {
 
 // 合言葉が違うと例外になる
 async function unwrapPrivate(keys, pass) {
-  const key = await aesFromPass(pass, unb64(keys.salt), keys.iter || PASS_ITER);
+  const key = await aesFromPass(pass, unb64(keys.salt), safeIter(keys.iter));
   return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(keys.iv) }, key, unb64(keys.encPrivateKey));
 }
 
@@ -73,7 +99,7 @@ export async function encryptWithPass(text, pass) {
 
 // 合言葉が違う・ファイルが壊れていると例外になる
 export async function decryptWithPass(box, pass) {
-  const key = await aesFromPass(pass, unb64(box.salt), box.iter || PASS_ITER);
+  const key = await aesFromPass(pass, unb64(box.salt), safeIter(box.iter));
   return td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.data)));
 }
 

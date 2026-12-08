@@ -47,16 +47,29 @@ export function openUntil() {
   const t = state.meta.security && state.meta.security.openedAt;
   return t && stayMinutes() ? t + stayMinutes() * 60000 : 0;
 }
+// ---- iPhone の時計を戻して「開いたまま」を延ばす抜け道をふさぐ（0.26.1〜） ----
+// 開いている間に「最後に見た時刻」を覚えておき（security.seenAt。1分ごとと、アプリを離れるとき）、
+// 今の時刻がそれより前なら、時計が戻されたとみてロックする。自動の時刻合わせの小さなずれ（1分まで）は許す。
+// ふさぎきれない所：最後に使った時刻より後で、開いたままの時間の中に戻されると、残っていた時間ぶんは開く
+// （Web アプリには、アプリを閉じている間も進む「戻せない時計」がないため）。延ばし直しはできない。
+export const CLOCK_SLACK = 60000;
+export const clockBack = (now, seen, slack = CLOCK_SLACK) => !!seen && now < seen - slack;
+// 動いている間の見張り：戻せない時計（performance.now）より、ふつうの時計の進みが 1 分以上少なければ、戻された
+export const clockJumpedBack = ({ wall, wall0, mono, mono0, slack = CLOCK_SLACK }) => (wall - wall0) < (mono - mono0) - slack;
+
 // ロックするか：開けてから決めた時間はロックしない。そのあとは、さわらないまま lockMs たったらロック
-export function lockDue({ now, unlocked, lastActive, until = 0, lockMs }) {
+// 時計が戻っていたら（最後にさわった時刻・最後に見た時刻より前）、開いたままの時間の中でもロックする
+export function lockDue({ now, unlocked, lastActive, until = 0, lockMs, seenAt = 0 }) {
   if (!unlocked) return false;
+  if (clockBack(now, Math.max(lastActive || 0, seenAt || 0))) return true;
   if (now < until) return false;
   return now - lastActive > lockMs;
 }
-// 起動したときに、まだ開いたままでよいか（開けた時刻が今より後なのはおかしいので開けない）
+// 起動したときに、まだ開いたままでよいか（開けた時刻が今より後なのはおかしいので開けない。時計が戻っていても開けない）
 export const stillOpen = (now = Date.now()) => {
-  const t = state.meta.security && state.meta.security.openedAt;
-  return !!t && t <= now && now < openUntil();
+  const sec = state.meta.security;
+  const t = sec && sec.openedAt;
+  return !!t && t <= now && now < openUntil() && !clockBack(now, sec.seenAt || 0);
 };
 const META_KEYS = ['security', 'settings', 'templates', 'labItems', 'history', 'idKeys', 'favMeds', 'notifyQueue', 'notifyState', 'favFeeds', 'diet', 'backupInfo', 'taskSets'];
 

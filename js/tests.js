@@ -2,23 +2,27 @@
 
 import * as M from './model.js';
 import { parseLabText, groupImport, matchItem, latestValues, defaultLabItems, ccrOf, ccrText } from './labs.js';
-import { hashPin, verifyPin, createIdKeys, encryptId, openPrivate, decryptId, changePass, randomCode, CODE_CHARS } from './crypto.js';
+import { hashPin, verifyPin, createIdKeys, encryptId, openPrivate, decryptId, changePass, randomCode, CODE_CHARS, weakPin, weakPass, iterOk } from './crypto.js';
+import { checkPin, checkPass, PIN_MAX, PASS_MAX } from './secure.js';
+import { pinInApp, PIN_IN_APP } from './screens/lock.js';
+import * as ui from './ui.js';
+import { go, setStack, getStack, lockedNow } from './router.js';
 import { dayKey, addDays, diffDays, ymd, norm, md } from './util.js';
 import * as K from './meds.js';
 import { buildMorning, buildRest, newTopic, timedWanted } from './notify.js';
 import { toB64u, fromB64u, verifiedFlags } from './passkey.js';
 import * as F from './nutrition.js';
 import { handoffItems, dayStart } from './handoff.js';
-import { makePayload, sealBackup, openBackup } from './backup.js';
+import { makePayload, sealBackup, openBackup, cleanPayload } from './backup.js';
 import * as S from './summary.js';
-import { upgradeTemplates, upgradeTaskSets, lockDue } from './store.js';
+import { state, upgradeTemplates, upgradeTaskSets, lockDue, stillOpen, clockBack, clockJumpedBack, CLOCK_SLACK } from './store.js';
 import { labPrompt } from './labs.js';
 import * as O from './oxygen.js';
 import * as Q from './quickline.js';
 import { cmpVersion, unseenNotes, WHATS_NEW, APP_VERSION } from './version.js';
 import { tidyQueue, applyTidy } from './screens/tidy.js';
 import { todoGroups, todoView } from './screens/todo.js';
-import { addLabel, setPickGroups } from './actions.js';
+import { addLabel, setPickGroups, revealLeft, REVEAL_MS } from './actions.js';
 import { checkBtn, taskRow, progHtml } from './screens/common.js';
 
 const results = [];
@@ -394,7 +398,8 @@ async function run() {
   ok('識別番号は4文字・紛らわしい文字なし', code.length === 4 && [...code].every((ch) => CODE_CHARS.includes(ch)));
 
   // バックアップ（合言葉で暗号化 → 戻す）
-  const bkMeta = { security: { pin: { salt: 'x', hash: 'y' } }, settings: { theme: 'dark', demo: true, notify: { topic: 't' } }, templates: { er: [] }, labItems: [], idKeys: keys, favMeds: [], notifyQueue: [1], notifyState: { morning: { a: 1 } } };
+  const bkTopic = newTopic();
+  const bkMeta = { security: { pin: { salt: 'x', hash: 'y' } }, settings: { theme: 'dark', demo: true, notify: { topic: bkTopic } }, templates: { er: [] }, labItems: [], idKeys: keys, favMeds: [], notifyQueue: [1], notifyState: { morning: { a: 1 } } };
   const bkPatients = [{ id: 'p1', code: 'ABCD', nickname: 'テスト', encId: 'enc', labs: [] }];
   const payload = makePayload(bkMeta, bkPatients, 1795700000000, '0.6.0');
   ok('PIN・通知の送り待ちは入れない', !payload.meta.security && !payload.meta.notifyQueue && !payload.meta.notifyState);
@@ -402,7 +407,7 @@ async function run() {
   const sealed = await sealBackup(payload, 'correct horse battery');
   ok('ファイルの外から患者は見えない', !/ABCD|テスト|enc/.test(sealed) && JSON.parse(sealed).format === 'medpilot-backup');
   const back = await openBackup(sealed, 'correct horse battery');
-  eq('同じ合言葉で戻せる', [back.patients[0].code, back.meta.settings.notify.topic, back.createdAt], ['ABCD', 't', 1795700000000]);
+  eq('同じ合言葉で戻せる', [back.patients[0].code, back.meta.settings.notify.topic, back.createdAt], ['ABCD', bkTopic, 1795700000000]);
   let bkErr = '';
   try { await openBackup(sealed, 'wrong passphrase!!'); } catch (e) { bkErr = e.message; }
   ok('違う合言葉では戻せない', /合言葉が違います/.test(bkErr));
@@ -1228,6 +1233,114 @@ async function run() {
     const html = checkBtn(d, 'medfeed');
     ok('丸いチェック：薬・栄養も quickCheck', html.includes('data-k="medfeed"'));
   });
+
+  // ---- 0.26.1：セキュリティの穴をふさぐ ----
+  {
+    const T = 1e12;
+    const H = 3600000;
+    const L = 5 * 60000;
+    // PIN：どの画面でも同じ数え方（10回で全部消す）
+    const sec = { pin: await hashPin('482915'), pinFails: 0, passFails: 0 };
+    let saved = 0;
+    let wiped = 0;
+    const locks = [];
+    const env = { sec, save: async () => { saved++; }, wipeAll: async () => { wiped++; }, lock: (o) => { locks.push(o); } };
+    const w1 = await checkPin('000000', env);
+    eq('PIN：違えば数えて保存する', [w1.ok, w1.left, sec.pinFails, saved], [false, PIN_MAX - 1, 1, 1]);
+    const r1 = await checkPin('482915', env);
+    eq('PIN：合えば数を 0 に戻す', [r1.ok, sec.pinFails], [true, 0]);
+    sec.pinFails = PIN_MAX - 1;
+    const w2 = await checkPin('111111', env);
+    eq('PIN：10回目で全部消す', [w2.ok, w2.wiped, wiped], [false, true, 1]);
+    // 設定の中（PIN の変更・Face ID の登録）：前は数えていなかった。数えて、3回でロック
+    sec.pinFails = 0;
+    const a1 = await pinInApp('000000', env);
+    const a2 = await pinInApp('000001', env);
+    eq('設定の中の PIN：間違いを数えて、残りを言う', [a1.ok, a1.locked, /あと 2 回/.test(a1.msg), /あと 1 回/.test(a2.msg), sec.pinFails], [false, false, true, true, 2]);
+    const a3 = await pinInApp('000002', env);
+    eq('設定の中の PIN：3回でロックする（全部は消さない）', [a3.locked, locks.length, /3回間違えた/.test(locks[0].note), wiped, sec.pinFails], [true, 1, true, 1, PIN_IN_APP]);
+    sec.pinFails = 0;
+    eq('設定の中の PIN：合えば通す', (await pinInApp('482915', env)).ok, true);
+
+    // 合言葉：どの画面でも同じ数え方（5回で ID を消す）。前は「合言葉を変える」が数えていなかった
+    const psec = { passFails: 0 };
+    let idsWiped = 0;
+    const penv = { sec: psec, keys, save: async () => {}, wipeIds: async () => { idsWiped++; } };
+    const p1 = await checkPass('wrong passphrase!!', penv);
+    eq('合言葉：違えば数えて、残りを言う', [p1.ok, psec.passFails, /あと 4 回/.test(p1.msg)], [false, 1, true]);
+    const p2 = await checkPass('correct horse battery', penv);
+    eq('合言葉：合えば鍵を返して、数を 0 に戻す', [p2.ok, psec.passFails, await decryptId(p2.key, ct)], [true, 0, '47291056']);
+    psec.passFails = PASS_MAX - 1;
+    const p3 = await checkPass('wrong passphrase!!', penv);
+    eq('合言葉：5回目で ID を消す', [p3.ok, p3.wiped, idsWiped], [false, true, 1]);
+    psec.passFails = 0;
+    const p4 = await checkPass('whatever passphrase', { ...penv, keys: null });
+    eq('合言葉：まだ設定していないときは数えない', [p4.ok, p4.wiped, psec.passFails], [false, false, 0]);
+
+    // 破られやすい PIN・合言葉（新しく決めるときだけ断る）
+    eq('弱い PIN を見分ける', ['000000', '123456', '654321', '890123', '121212', '123123', '482915', '907351', '112233'].map(weakPin), [true, true, true, true, true, true, false, false, false]);
+    eq('弱い合言葉を見分ける', [weakPass('aaaaaaaaaaaa') !== '', weakPass('09012345678') !== '', weakPass('０９０１２３４５６７８') !== '', weakPass('correct horse battery'), weakPass('あいことば12345')], [true, true, true, '', '']);
+
+    // 時計を戻して「開いたまま」を延ばす抜け道
+    const due = (now, lastActive, until, seenAt) => lockDue({ now, unlocked: true, lastActive, until, lockMs: L, seenAt });
+    eq('時計：開いたままの時間の中でも、最後にさわった・見た時刻より前に戻っていたらロック', [due(T + 10 * 60000, T + 20 * 60000, T + H, 0), due(T + 10 * 60000, T, T + H, T + 30 * 60000), due(T + 31 * 60000, T, T + H, T + 30 * 60000)], [true, true, false]);
+    eq('時計：1分までのずれは許す', [due(T + 30 * 60000 - 30000, T, T + H, T + 30 * 60000), clockBack(T - CLOCK_SLACK - 1, T), clockBack(T - CLOCK_SLACK, T), clockBack(T, 0)], [false, true, false, false]);
+    eq('時計：動いている間、ふつうの時計だけ遅れたら戻されたとみる', [
+      clockJumpedBack({ wall: T + 10000, wall0: T, mono: 10000, mono0: 0 }),
+      clockJumpedBack({ wall: T - H, wall0: T, mono: 10000, mono0: 0 }),
+      clockJumpedBack({ wall: T + 5000, wall0: T, mono: 120000, mono0: 0 }),
+      clockJumpedBack({ wall: T + 8 * H, wall0: T, mono: 10000, mono0: 0 }),
+    ], [false, true, true, false]);
+    const keepMeta = state.meta;
+    const keepUnlocked = state.unlocked;
+    state.meta = { security: { pin: { salt: 'x', hash: 'y' }, openedAt: T, seenAt: T + 20 * 60000 }, settings: { stayMin: 60 } };
+    eq('起動のとき：時計が戻っていたら開けない', [stillOpen(T + 25 * 60000), stillOpen(T + 5 * 60000), stillOpen(T + H + 1), stillOpen(T - 1000)], [true, false, false, false]);
+    // ロック中は、待っていた処理があとから画面を変えられない
+    state.unlocked = false;
+    const stackBefore = getStack().length;
+    go('menu');
+    setStack([{ name: 'menu', params: {} }]);
+    eq('ロック中は、ロック画面のほかは開かない', [lockedNow(), getStack().length], [true, stackBefore]);
+    state.meta = keepMeta;
+    state.unlocked = keepUnlocked;
+
+    // ロックするとき：出ていたお知らせ（元に戻す）を消す。ロック中は小窓を出さない
+    const tl = document.createElement('div');
+    tl.id = 'toast-layer';
+    const sl = document.createElement('div');
+    sl.id = 'sheet-layer';
+    document.body.append(tl, sl);
+    let undone = 0;
+    ui.toast('済にしました', () => { undone++; });
+    const hadUndo = !!tl.querySelector('[data-act="toastUndo"]');
+    ui.setLocked(true);
+    const cleared = tl.innerHTML === '';
+    ui.runToastUndo();
+    ui.toast('あとから来たお知らせ', () => { undone++; });
+    const noUndo = !tl.querySelector('[data-act="toastUndo"]');
+    ui.runToastUndo();
+    const ch = await ui.choose('確認', '', [{ v: 'yes', label: 'はい' }]);
+    const cu = await ui.custom('<div>x</div>');
+    ui.sheet('<div>y</div>');
+    eq('ロックすると、お知らせと「元に戻す」を消す。ロック中は小窓を出さない', [hadUndo, cleared, noUndo, undone, ch, cu, sl.innerHTML], [true, true, true, 0, null, null, '']);
+    ui.setLocked(false);
+    ui.clearToast();
+    tl.remove();
+    sl.remove();
+
+    // ID の表示：残りは「消える時刻」から数える
+    eq('ID の表示：アプリを離れても、時計を戻しても延びない', [revealLeft(T + REVEAL_MS, T), revealLeft(T + REVEAL_MS, T + 29500), revealLeft(T + REVEAL_MS, T + REVEAL_MS), revealLeft(T + REVEAL_MS, T + 10 * 60000), revealLeft(T + REVEAL_MS, T - 60000)], [30, 1, 0, 0, 0]);
+
+    // バックアップから戻すとき：中身を確かめる
+    const okP = { v: 1, createdAt: T, meta: { idKeys: keys, settings: { notify: { topic: 'https://evil.example/x' } }, security: { pin: 'x' }, evil: 1, templates: { er: [] } }, patients: [{ id: 'a-1_B', code: 'ABCD' }] };
+    const cp = cleanPayload(JSON.parse(JSON.stringify(okP)));
+    eq('戻す：決めた名前の設定だけ入れる（PIN や知らないものは入れない）。変な受け取り先は空にする', [Object.keys(cp.meta).sort(), cp.meta.settings.notify.topic, cp.patients.length], [['idKeys', 'settings', 'templates'], '', 1]);
+    const bad = (pl) => { try { cleanPayload(pl); return false; } catch (e) { return /読めませんでした/.test(e.message); } };
+    eq('戻す：患者の番号に記号が混じったもの・形の違うものは入れない', [bad({ ...okP, patients: [{ id: '"><img src=x>' }] }), bad({ ...okP, patients: [null] }), bad({ ...okP, patients: [{ id: 5 }] }), bad({ ...okP, meta: { settings: {} } }), bad({ ...okP, patients: 'x' })], [true, true, true, true, true]);
+    const boxed = JSON.parse(sealed);
+    const tryOpen = async (box) => { try { await openBackup(JSON.stringify(box), 'correct horse battery'); return 'opened'; } catch (e) { return e.message; } };
+    eq('戻す：鍵を作る回数が変なファイルは開かない', [iterOk(600000), iterOk(undefined), iterOk(1), iterOk(1e12), iterOk('600000'), /バックアップファイルではありません/.test(await tryOpen({ ...boxed, iter: 1e12 })), /バックアップファイルではありません/.test(await tryOpen({ ...boxed, iter: 1 }))], [true, true, false, false, false, true, true]);
+  }
 
   const pass = results.filter((r) => r.ok).length;
   const lines = results.map((r) => `${r.ok ? 'OK ' : 'NG '} ${r.name}${r.ok ? '' : `\n     got:  ${JSON.stringify(r.got)}\n     want: ${JSON.stringify(r.want)}`}`);

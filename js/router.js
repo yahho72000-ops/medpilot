@@ -15,7 +15,12 @@ export function register(screens) {
 
 export const current = () => stack[stack.length - 1];
 
+// ロック中（PIN があって、まだ開けていない）は、ロック画面のほかは開かない（0.26.1〜）
+// ロックの前から待っていた処理（貼り付けの許可待ちなど）が、あとから画面を変えてロックをすり抜けないように
+export const lockedNow = () => !!(state.meta && state.meta.security && state.meta.security.pin) && !state.unlocked;
+
 export function go(name, params = {}, opts = {}) {
+  if (lockedNow() && name !== 'lock') return;
   // 患者ページから別の画面へ行ったら、戻ったときは 1 枚目（TODO）を出す
   const cur = current();
   if (cur && cur.params && 'page' in cur.params) delete cur.params.page;
@@ -32,6 +37,7 @@ export function back(n = 1) {
 
 // 指定した画面まで戻る（なければその画面を開く）
 export function backTo(name, params) {
+  if (lockedNow()) return;
   const i = stack.map((s) => s.name).lastIndexOf(name);
   if (i >= 0) {
     stack = stack.slice(0, i + 1);
@@ -44,6 +50,7 @@ export function backTo(name, params) {
 
 export const getStack = () => stack.slice();
 export function setStack(s) {
+  if (lockedNow()) return;
   stack = s.length ? s : [{ name: 'menu', params: {} }];
   render();
 }
