@@ -278,13 +278,35 @@ function watchAddLabel() {
 }
 
 // 0.24.0〜 小窓のいちばん上の「セット」の段（0個でも「＋ セットを作る」を出す）。その下が名前のボタン
+// 0.24.1〜 セットのボタンは長押しで消せる（元に戻すあり）
 function setSection(where, sets, hasNames) {
-  const btns = sets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('');
-  return `<div class="lbl sheet-sec">セット（押すと、中身を選んで足す）</div>
+  const btns = sets.map((x) => `<button class="pill set" data-act="taskSet" data-v="${esc(x.id)}" data-lp="setLpDel">${esc(x.name)}</button>`).join('');
+  return `<div class="lbl sheet-sec">セット（押すと中身を選んで足す・長押しで消す）</div>
     <div class="chips-row">${btns}<button class="pill pill-edit pill-newset" data-act="newSetFromSheet" data-w="${where}">＋ セットを作る</button></div>
     ${hasNames ? '<div class="lbl sheet-sec">ひとつずつ（押すと名前が入る）</div>' : ''}`;
 }
-const SET_HELP = 'セットを押すと中身が出ます。いらないもののチェックを外して足します。セットは「＋ セットを作る」かホームの「TODO のセット」で作れます。';
+const SET_HELP = 'セットを押すと中身が出ます。いらないもののチェックを外して足します。セットは「＋ セットを作る」かホームの「TODO のセット」で作れます。セットのボタンを長押しすると、そのセットを消せます（すぐ出る「元に戻す」で戻せます）。';
+
+// 0.24.1〜 セットのボタンを長押しで消す：すぐ消して、お知らせの「元に戻す」で戻せる（名前のボタンと同じ）
+async function deleteSetBtn(id, el) {
+  const list = state.meta.taskSets || [];
+  const i = list.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const x = list[i];
+  const parent = el.parentNode;
+  const next = el.nextSibling;
+  state.meta.taskSets = list.filter((s) => s !== x);
+  await saveMeta('taskSets');
+  el.remove();
+  ui.toast(`セット「${x.name}」を消しました`, async () => {
+    const now = state.meta.taskSets || [];
+    if (now.some((s) => s.id === x.id)) return;
+    now.splice(Math.min(i, now.length), 0, x);
+    state.meta.taskSets = now;
+    await saveMeta('taskSets');
+    if (parent && parent.isConnected) parent.insertBefore(el, next && next.parentNode === parent ? next : parent.querySelector('.pill-newset'));
+  });
+}
 
 // 救急外来・フォローのタスクの小窓。sets：救急外来のセット（0.17.0〜）。setWhere：セットの段を出す場所（'er'。フォローは出さない）
 async function taskSheet(p, { title = 'タスクを追加', withDate = false, defaultDate = '', sets = [], setWhere = null } = {}) {
@@ -1271,6 +1293,10 @@ export const patientActions = {
     const v = $$('input[data-si]').filter((x) => x.checked).map((x) => Number(x.dataset.si));
     if (!v.length) return void ($('#si-err').textContent = '1つ以上チェックしてください');
     ui.resolveSheet(v);
+  },
+  // 0.24.1〜 小窓のセットのボタンの長押し：そのセットを消す（元に戻すあり）
+  setLpDel(ds, el) {
+    return deleteSetBtn(ds.v, el);
   },
   // 0.24.0〜 小窓の「＋ セットを作る」：小窓を閉じて、セットを作る画面へ
   newSetFromSheet(ds) {

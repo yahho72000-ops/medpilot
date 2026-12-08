@@ -6,10 +6,17 @@ import { esc } from './util.js';
 import { state, saveMeta } from './store.js';
 import * as ui from './ui.js';
 
-export const APP_VERSION = '0.24.0';
+export const APP_VERSION = '0.24.1';
 
 // 新しい順。items は短く（1行ずつ）
 export const WHATS_NEW = [
+  {
+    v: '0.24.1',
+    items: [
+      'タスクを足す小窓のセットのボタンを長押しすると、そのセットを消せます（すぐ出る「元に戻す」で戻せます）',
+      '「TODO のセット」の一覧でも、カードを長押しすると削除できます',
+    ],
+  },
   {
     v: '0.24.0',
     items: [

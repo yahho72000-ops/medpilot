@@ -377,7 +377,8 @@ export const taskSetsScreen = {
   render() {
     const list = sets();
     // 0.24.0〜 カードを押すと直す画面。入院患者のセットを上に（ユーザーはふだん入院患者を見ている）
-    const card = (x, first) => `<div class="card set-card">
+    // 0.24.1〜 カードを長押しすると「削除しますか？」（setDel）
+    const card = (x, first) => `<div class="card set-card" data-lp="setDel" data-id="${esc(x.id)}">
         <div class="row-between"><button class="set-open" data-act="setEdit" data-id="${esc(x.id)}"><b>${esc(x.name)}</b><span class="muted small">${esc(setLine(x))}</span></button><span class="nowrap">
           <button class="mini" data-act="setUp" data-id="${esc(x.id)}" ${first ? 'disabled' : ''} aria-label="上へ">▲</button>
           <button class="mini" data-act="setEdit" data-id="${esc(x.id)}">直す</button></span></div>
@@ -392,7 +393,7 @@ export const taskSetsScreen = {
     const st = getStack();
     const prev = st[st.length - 2];
     return `${header('TODO のセット', prev && prev.name === 'menu' ? 'ホーム' : '設定')}
-      <div class="muted small">何個かのタスクを、ボタン1つで足せます。タスクを足す小窓のいちばん上に出ます。1行で入れるでも、セットの名前を書けば入ります（「3番 胸痛」「ジロー 入院2日目」。「（見本）」は書かなくても）。</div>
+      <div class="muted small">何個かのタスクを、ボタン1つで足せます。タスクを足す小窓のいちばん上に出ます。1行で入れるでも、セットの名前を書けば入ります（「3番 胸痛」「ジロー 入院2日目」。「（見本）」は書かなくても）。セットを長押しすると削除できます。</div>
       ${part('in', '1つの名前を何日にも入れられます（例：血液検査を翌日・2日後）。患者ページの「今のタスクをセットにする」からも作れます。')}
       ${part('er', 'すぐ登録・まとめてTODO でも使えます。中身は全部その日に入ります。「（見本）」は見本なので、名前も中身も自由に直してください。')}`;
   },
@@ -418,7 +419,7 @@ export const taskSetsScreen = {
       const before = sets().slice();
       state.meta.taskSets = sets().filter((s) => s !== x);
       await saveSets();
-      ui.toast('削除しました', async () => { state.meta.taskSets = before; await saveSets(); });
+      ui.toast(`セット「${x.name}」を削除しました`, async () => { state.meta.taskSets = before; await saveSets(); });
     },
     // 0.24.0〜 名前も中身も、作る画面で入れる（保存するまでセットはできない）
     setNew(ds) { go('taskSetEdit', { new: ds.w === 'er' ? 'er' : 'in' }); },

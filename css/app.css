@@ -804,6 +804,7 @@ body.has-nav #toast-layer { bottom: calc(env(safe-area-inset-bottom) + 132px); }
 .tck.none { opacity: 1; background: #34c759; border-color: #34c759; }
 .neo .tck.none { background: var(--st-ok); border-color: var(--st-ok); }
 .pill.lp-hold { opacity: .55; transform: scale(.95); transition: opacity .4s ease .1s, transform .4s ease .1s; }
+.set-card.lp-hold { opacity: .6; transform: scale(.98); transition: opacity .4s ease .1s, transform .4s ease .1s; }
 .tplus { flex: 0 0 auto; margin-left: auto; padding: 4px 8px; font-weight: 700; color: var(--st-r, var(--r-tx)); border-color: var(--st-r, var(--r-tx)); }
 .todo-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
 .todo-tools > button:only-child { grid-column: span 2; }
